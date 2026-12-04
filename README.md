@@ -8,8 +8,8 @@ A fast, clutter-free Android TV / Google TV home experience built on [CleanYourT
 
 ## Before & After
 
-| Stock Google TV Home | GanjurPlex Home |
-|---|---|
+| Stock Google TV Home                                         | GanjurPlex Home                                              |
+| ------------------------------------------------------------ | ------------------------------------------------------------ |
 | ![Stock Google TV home screen](docs/images/before-stock.png) | ![GanjurPlex custom home screen](docs/images/after-home.png) |
 
 ---
@@ -23,11 +23,11 @@ A fast, clutter-free Android TV / Google TV home experience built on [CleanYourT
 - **Enlarged 7-Column Dock**: Bigger tiles, hidden overlapping dock titles (`dock_title = false`), and a bolder white selection rim (`2.5dp`), stronger outer glow, and `1.15x` focus zoom.
 - **Continue Watching Row**: Embedded directly below the dock and above the app grid, pulling from Android TV `WatchNextPrograms` and `PreviewPrograms` (`READ_TV_LISTINGS`) with progress bars, `‹` / `›` scroll arrows, and `Bitmap.Config.HARDWARE` poster caching.
 - **Bottom App Library**: Horizontal app drawer at the bottom of Home with `‹` / `›` scroll arrows, **OK** to launch any app (even those hidden from Home), and **Hold OK** for options.
-- **Remote Button Remapping**: YouTube button (`190`) → **SmartTube**, Netflix button (`191`) → **Netflix**.
+- **Remote Button Remapping**: YouTube button → **SmartTube**.
 - **Community App Pairing (HackerTube → SmartTube)**: Pairs seamlessly with customized community apps like **HackerTube** (*Fresh HN* with `Newest`, `Top (7d)`, and `Top (30d)` filters handing playback off to **SmartTube**).
 
-| Continue Watching | App Library | HackerTube (Fresh HN) |
-|---|---|---|
+| Continue Watching                                           | App Library                                         | HackerTube (Fresh HN)                                   |
+| ----------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------- |
 | ![Continue watching row](docs/images/continue-watching.png) | ![App library popover](docs/images/app-library.png) | ![HackerTube Fresh HN view](docs/images/hackertube.png) |
 
 See [docs/FEATURES.md](docs/FEATURES.md) for the full technical breakdown and configuration keys.

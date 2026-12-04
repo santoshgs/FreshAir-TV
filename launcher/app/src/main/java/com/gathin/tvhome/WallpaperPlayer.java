@@ -5,13 +5,19 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
+import android.graphics.Outline;
+import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.SoundEffectConstants;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -31,11 +37,17 @@ import java.util.concurrent.Executors;
 
 /** Displays and rotates a theme's local wallpaper images while Home is visible. */
 final class WallpaperPlayer {
+    interface HeroListener {
+        void onHeroClicked(String actionUri);
+        void onHeroFocused();
+        boolean onHeroVerticalKey(int keyCode);
+    }
+
     private final FrameLayout root;
     private final ImageView image;
     private final int backgroundColor;
-    private final List<File> files;
-    private final long interval;
+    private List<File> files;
+    private long interval;
     private final String order;
     private final SharedPreferences preferences;
     private final ExecutorService decoder = Executors.newSingleThreadExecutor();
@@ -44,8 +56,18 @@ final class WallpaperPlayer {
     /** config wallpaper_true_color: ARGB_8888 instead of RGB_565. */
     private final Bitmap.Config bitmapConfig;
     private final int height;
+    private final float dp;
+    private boolean pluginHeroMode;
+    private FrameLayout heroCard;
+    private TextView heroArrowLeft;
+    private TextView heroArrowRight;
+    private int heroSeq;
+    private final Matrix heroMatrix = new Matrix();
+    private int lastVw, lastVh, lastBw, lastBh;
+    private HeroListener heroListener;
+    private Map<String, String> actions = Collections.emptyMap();
     /** wallpaper_dim as an ARGB black, painted into each picture once instead of a full-screen shade view. */
-    private final int dimColor;
+    private int dimColor;
     /** The picture on screen, released once the next one has been drawn. */
     private Bitmap current;
     private boolean active;
@@ -53,8 +75,8 @@ final class WallpaperPlayer {
     private boolean loading;
     private String displayed = "";
     /** wallpaper_captions: the shown picture's name from wallpapers/captions.txt; null when off or there are none. */
-    private final TextView caption;
-    private final Map<String, String> names;
+    private TextView caption;
+    private Map<String, String> names;
     /** The grid is scrolled away from the dock, so the caption is faded out (scrolledAway). */
     private boolean captionAway;
     /** wallpaper_moods: the collection's groups by time of day; empty rotates through all of it. */
@@ -85,6 +107,7 @@ final class WallpaperPlayer {
                     .remove("image").remove("changed").apply();
         }
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+        dp = metrics.density;
         width = metrics.widthPixels;
         height = metrics.heightPixels;
         image = new ImageView(context);
@@ -98,6 +121,226 @@ final class WallpaperPlayer {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             showFirst();
         }
+    }
+
+    void setHeroListener(HeroListener listener) {
+        this.heroListener = listener;
+    }
+
+    boolean hasHeroCard() {
+        return pluginHeroMode && heroCard != null && heroCard.getVisibility() == View.VISIBLE;
+    }
+
+    boolean focusHeroCard() {
+        return hasHeroCard() && heroCard.requestFocus();
+    }
+
+    /** Replaces the active wallpaper collection from a Projectivy wallpaper provider plugin. */
+    void setPluginWallpapers(List<File> pluginFiles, Map<String, String> pluginCaptions,
+                             Map<String, String> pluginActions,
+                             int rotationMinutes, int dimPercent) {
+        if (closed || pluginFiles == null || pluginFiles.isEmpty()) return;
+        pluginHeroMode = true;
+        files = new ArrayList<>(pluginFiles);
+        names = pluginCaptions == null ? Collections.emptyMap() : pluginCaptions;
+        actions = pluginActions == null ? Collections.emptyMap() : pluginActions;
+        interval = Math.max(1, rotationMinutes) * 60_000L;
+        dimColor = dimPercent > 0 ? (Math.min(90, dimPercent) * 255 / 100) << 24 : 0;
+        if (caption == null && !names.isEmpty()) {
+            caption = makeCaption(root.getContext(), root);
+        }
+        ensureHeroCard(root.getContext());
+        updateHeroArrows();
+        String collection = collectionKey(files);
+        if (!collection.equals(preferences.getString("collection", ""))) {
+            preferences.edit().putString("collection", collection)
+                    .remove("image").remove("changed").apply();
+            displayed = "";
+        }
+        if (current == null) showFirst();
+        else update();
+    }
+
+    /** Creates the giant top hero card above the dock for plugin wallpapers (e.g. SofaDrop). */
+    private void ensureHeroCard(Context context) {
+        if (heroCard == null) {
+            heroCard = new FrameLayout(context);
+            final float radius = 20f * dp;
+            heroCard.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+                }
+            });
+            heroCard.setClipToOutline(true);
+
+            if (image.getParent() instanceof ViewGroup) {
+                ((ViewGroup) image.getParent()).removeView(image);
+            }
+            image.setScaleType(ImageView.ScaleType.MATRIX);
+            image.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> applyHeroMatrix());
+            heroCard.addView(image, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            View bottomScrim = new View(context);
+            bottomScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                    new int[]{0xC8000000, 0x00000000}));
+            heroCard.addView(bottomScrim, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.round(96 * dp), Gravity.BOTTOM));
+
+            View border = new View(context);
+            GradientDrawable borderBg = new GradientDrawable();
+            borderBg.setColor(0x00000000);
+            borderBg.setCornerRadius(radius);
+            final int idleStroke = Math.max(1, Math.round(dp));
+            final int focusStroke = Math.max(2, Math.round(2.5f * dp));
+            borderBg.setStroke(idleStroke, 0x26FFFFFF);
+            border.setBackground(borderBg);
+            heroCard.addView(border, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            heroArrowLeft = makeHeroArrow(context, "\u2039");
+            heroArrowRight = makeHeroArrow(context, "\u203A");
+            FrameLayout.LayoutParams leftLp = new FrameLayout.LayoutParams(
+                    Math.round(30 * dp), Math.round(30 * dp), Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            leftLp.leftMargin = Math.round(10 * dp);
+            FrameLayout.LayoutParams rightLp = new FrameLayout.LayoutParams(
+                    Math.round(30 * dp), Math.round(30 * dp), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            rightLp.rightMargin = Math.round(10 * dp);
+            heroCard.addView(heroArrowLeft, leftLp);
+            heroCard.addView(heroArrowRight, rightLp);
+
+            heroCard.setFocusable(true);
+            heroCard.setClickable(true);
+            heroCard.setOnFocusChangeListener((v, focused) -> {
+                borderBg.setStroke(focused ? focusStroke : idleStroke, focused ? 0xFFFFFFFF : 0x26FFFFFF);
+                float arrowAlpha = focused ? 1f : 0.65f;
+                if (heroArrowLeft != null) heroArrowLeft.setAlpha(arrowAlpha);
+                if (heroArrowRight != null) heroArrowRight.setAlpha(arrowAlpha);
+                v.animate().cancel();
+                v.animate().scaleX(focused ? 1.015f : 1f).scaleY(focused ? 1.015f : 1f)
+                        .setDuration(160).start();
+                if (focused && heroListener != null) heroListener.onHeroFocused();
+            });
+            heroCard.setOnClickListener(v -> {
+                if (heroListener != null) heroListener.onHeroClicked(actions.get(displayed));
+            });
+            heroCard.setOnKeyListener((v, keyCode, event) -> {
+                if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    stepHero(-1);
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    stepHero(1);
+                    return true;
+                }
+                return heroListener != null && heroListener.onHeroVerticalKey(keyCode);
+            });
+
+            int cardW = Math.max(1, width - Math.round(72 * dp));
+            int cardH = Math.round(298 * dp);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    cardW, cardH, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = Math.round(72 * dp);
+            root.addView(heroCard, 0, lp);
+        } else if (image.getParent() != heroCard) {
+            if (image.getParent() instanceof ViewGroup) {
+                ((ViewGroup) image.getParent()).removeView(image);
+            }
+            image.setScaleType(ImageView.ScaleType.MATRIX);
+            heroCard.addView(image, 0, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        root.setBackgroundColor(backgroundColor);
+    }
+
+    private TextView makeHeroArrow(Context context, String glyph) {
+        TextView v = new TextView(context);
+        v.setText(glyph);
+        v.setTextSize(20f);
+        v.setTextColor(0xE6FFFFFF);
+        v.setGravity(Gravity.CENTER);
+        v.setIncludeFontPadding(false);
+        v.setFocusable(false);
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(0xB3141820);
+        bg.setStroke(Math.max(1, Math.round(dp)), 0x26FFFFFF);
+        v.setBackground(bg);
+        v.setAlpha(0.65f);
+        v.setVisibility(View.INVISIBLE);
+        return v;
+    }
+
+    private void updateHeroArrows() {
+        int vis = pluginHeroMode && files.size() > 1 ? View.VISIBLE : View.INVISIBLE;
+        if (heroArrowLeft != null) heroArrowLeft.setVisibility(vis);
+        if (heroArrowRight != null) heroArrowRight.setVisibility(vis);
+    }
+
+    private void stepHero(int delta) {
+        if (closed || files.size() <= 1) return;
+        int cur = 0;
+        for (int i = 0; i < files.size(); i++) {
+            if (files.get(i).getName().equals(displayed)) {
+                cur = i;
+                break;
+            }
+        }
+        int nextIdx = (cur + delta + files.size()) % files.size();
+        File next = files.get(nextIdx);
+        if (heroCard != null) {
+            heroCard.playSoundEffect(delta < 0
+                    ? SoundEffectConstants.NAVIGATION_LEFT : SoundEffectConstants.NAVIGATION_RIGHT);
+        }
+        final int seq = ++heroSeq;
+        decoder.execute(() -> {
+            Bitmap bitmap = decode(next);
+            root.post(() -> {
+                if (closed || seq != heroSeq) {
+                    if (bitmap != null) bitmap.recycle();
+                    return;
+                }
+                if (bitmap == null) return;
+                show(bitmap);
+                displayed = next.getName();
+                showCaption(true);
+                preferences.edit().putString("image", displayed)
+                        .putLong("changed", System.currentTimeMillis()).apply();
+            });
+        });
+    }
+
+    /** Crops the hero card image from near the top so SofaDrop titles/synopsis stay visible below the top bar. */
+    private void applyHeroMatrix() {
+        if (!pluginHeroMode || current == null) return;
+        int vw = image.getWidth();
+        int vh = image.getHeight();
+        int bw = current.getWidth();
+        int bh = current.getHeight();
+        if (vw <= 0 || vh <= 0 || bw <= 0 || bh <= 0) return;
+        if (vw == lastVw && vh == lastVh && bw == lastBw && bh == lastBh) return;
+        lastVw = vw;
+        lastVh = vh;
+        lastBw = bw;
+        lastBh = bh;
+        float scale = Math.max((float) vw / bw, (float) vh / bh);
+        float dx = (vw - bw * scale) * 0.5f;
+        float excessY = bh * scale - vh;
+        float dy = excessY > 0 ? -excessY * 0.08f : (vh - bh * scale) * 0.5f;
+        heroMatrix.setScale(scale, scale);
+        heroMatrix.postTranslate(dx, dy);
+        image.setImageMatrix(heroMatrix);
+    }
+
+    /** Scrolls and fades the giant top hero card away when moving down into Continue watching or apps. */
+    void setHeroScroll(int scrollY) {
+        if (!pluginHeroMode || heroCard == null) return;
+        int y = Math.max(0, scrollY);
+        heroCard.setTranslationY(-y);
+        heroCard.setAlpha(Math.max(0f, 1f - y / (160f * dp)));
     }
 
     /**
@@ -114,8 +357,7 @@ final class WallpaperPlayer {
             Bitmap bitmap = decode(first);
             if (bitmap != null) {
                 show(bitmap);
-                // The picture covers the whole screen: the root's plain colour under it is overdraw.
-                root.setBackground(null);
+                if (!pluginHeroMode) root.setBackground(null);
                 displayed = first.getName();
                 showCaption(false);
                 if (!displayed.equals(previous)) {
@@ -287,9 +529,11 @@ final class WallpaperPlayer {
     private void show(Bitmap bitmap) {
         Bitmap old = current;
         current = bitmap;
-        // The wallpaper covers the whole root; avoid drawing the fallback colour under it.
-        root.setBackground(null);
+        lastBw = 0;
+        // Full-screen wallpaper covers the whole root; in plugin hero card mode keep the dark background underneath.
+        if (!pluginHeroMode) root.setBackground(null);
         image.setImageBitmap(bitmap);
+        if (pluginHeroMode) applyHeroMatrix();
         if (old != null && old != bitmap) image.postDelayed(old::recycle, 500);
     }
 

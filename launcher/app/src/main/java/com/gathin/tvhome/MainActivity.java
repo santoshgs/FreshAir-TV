@@ -90,6 +90,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * tvOS style home: black, a pinned dock row, an app grid, and one glass highlight that springs between tiles.
@@ -145,6 +147,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private RecyclerView grid;
     private FrameLayout root;
     private WallpaperPlayer wallpaperPlayer;
+    private int pluginWallpaperRotationMin;
+    private int pluginWallpaperDim;
+    private final BroadcastReceiver pluginWallpaperReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            syncPluginWallpaper(true);
+        }
+    };
     private GlassView glass;
     private View ambient;
     private TextView heroName;
@@ -184,6 +194,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private TextView greeting;
     private View clockBlock;
     private View btnInputs;
+    private View btnAmbient;
     /** config show_inputs_pill: false keeps the Inputs pill hidden even when the TV has inputs. */
     private boolean showInputsPill = true;
     private TextView btnWifi;
@@ -250,6 +261,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private static int lastFocused = 0;
     /** App of the last focused tile, so focus follows it when the app list changes. */
     private static String lastFocusedKey;
+    private static final int REQ_READ_TV_LISTINGS = 1042;
+    private boolean showContinueWatching;
+    private boolean continuePermissionAsked;
+    private final ExecutorService continueExecutor = Executors.newSingleThreadExecutor();
     private float density;
     /** Module cards (res/values/config.xml, module_cards): discovered on resume, shown only after the owner's Show. */
     private boolean moduleCards;
@@ -448,6 +463,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (festive) updateWifiLabel();
             sky.update();
             wallpaperPlayer.update();
+            syncPluginWallpaper(false);
             handler.postDelayed(this, MINUTE_MS);
         }
     };
@@ -507,6 +523,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         sourcePanelAction = cfg.sourcePanelAction;
         sourcePanelExtra = cfg.sourcePanelExtra;
         coocaaSources = cfg.coocaaSources;
+        showContinueWatching = getResources().getBoolean(R.bool.show_continue_watching);
 
         root = findViewById(R.id.root);
         root.setBackgroundColor(cfg.backgroundColor);
@@ -515,6 +532,46 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // the theme's background, so launch looks the same.
         getWindow().setBackgroundDrawable(null);
         wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
+        wallpaperPlayer.setHeroListener(new WallpaperPlayer.HeroListener() {
+            @Override
+            public void onHeroClicked(String actionUri) {
+                Intent i = ProjectivyWallpapers.actionIntent(MainActivity.this, actionUri);
+                if (i != null) open(i);
+                else Toast.makeText(MainActivity.this, R.string.not_available, Toast.LENGTH_SHORT).show();
+            }
+
+            @Override
+            public void onHeroFocused() {
+                hideGlass();
+                hideHero();
+                if (grid != null && grid.canScrollVertically(-1)) grid.smoothScrollToPosition(0);
+            }
+
+            @Override
+            public boolean onHeroVerticalKey(int keyCode) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    firstTopButton().requestFocus();
+                    grid.playSoundEffect(SoundEffectConstants.NAVIGATION_UP);
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
+                    grid.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN);
+                    return true;
+                }
+                return false;
+            }
+        });
+        pluginWallpaperRotationMin = Math.max(cfg.wallpaperRotationMinutes, 5);
+        pluginWallpaperDim = Math.max(cfg.wallpaperDim, 35);
+        ProjectivyWallpapers.ProviderInfo activePlugin = ProjectivyWallpapers.selected(this);
+        if (activePlugin != null) {
+            ProjectivyWallpapers.SyncResult cached = ProjectivyWallpapers.cached(this, activePlugin);
+            if (!cached.files.isEmpty()) {
+                wallpaperPlayer.setPluginWallpapers(cached.files, cached.captions, cached.actions,
+                        pluginWallpaperRotationMin, pluginWallpaperDim);
+            }
+        }
         sky = findViewById(R.id.sky);
         sky.setIntensity(cfg.skyIntensity);
         glass = findViewById(R.id.glass);
@@ -674,7 +731,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         });
         ((GridLayoutManager) grid.getLayoutManager()).setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
-            @Override public int getSpanSize(int position) { return !singleRow && adapter != null && adapter.isLibraryAt(position) ? COLUMNS : 1; }
+            @Override public int getSpanSize(int position) {
+                return !singleRow && adapter != null && (adapter.isLibraryAt(position) || adapter.isContinueAt(position))
+                        ? COLUMNS : 1;
+            }
         });
         grid.setHasFixedSize(true);
         grid.setItemAnimator(null);
@@ -739,7 +799,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                         @Override
                         public void onGlobalLayout() {
                             grid.getViewTreeObserver().removeOnGlobalLayoutListener(this);
-                            int pos = Math.max(0, Math.min(lastFocused, adapter.appCount() - 1));
+                            int pos = adapter.focusablePosition(Math.max(0, Math.min(lastFocused, adapter.maxAppAdapterPos())));
                             RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(pos);
                             View card = vh == null ? null : vh.itemView.findViewById(R.id.card);
                             if (card != null && card.isFocused()) onTileFocused(pos, card);
@@ -760,8 +820,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
                 if (wallpaperPlayer == null) return;
-                wallpaperPlayer.scrolledAway(rv.canScrollVertically(-1)
-                        && rv.computeVerticalScrollOffset() > captionScrollSlop);
+                int shift = rv.canScrollVertically(-1) ? rv.computeVerticalScrollOffset() : 0;
+                wallpaperPlayer.scrolledAway(shift > captionScrollSlop);
+                wallpaperPlayer.setHeroScroll(shift);
             }
         });
 
@@ -834,8 +895,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
 
         btnInputs = findViewById(R.id.btnInputs);
+        btnAmbient = findViewById(R.id.btnAmbient);
         View btnSettings = findViewById(R.id.btnSettings);
         btnInputs.setOnClickListener(v -> showInputs());
+        btnAmbient.setOnClickListener(v -> openAmbient());
+        btnAmbient.setOnLongClickListener(v -> {
+            openAmbientSettings();
+            return true;
+        });
+        btnAmbient.setVisibility(getResources().getBoolean(R.bool.show_ambient_pill) ? View.VISIBLE : View.GONE);
         btnWifi.setOnClickListener(v -> openNetworkPill());
         btnVpn.setOnClickListener(v -> openVpnPill());
         btnWifi.setOnLongClickListener(v -> {
@@ -884,6 +952,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // label up to date, which the menu's Wi-Fi row shows.
             showInputsPill = false;
             btnInputs.setVisibility(View.GONE);
+            btnAmbient.setVisibility(View.GONE);
             btnWifi.setVisibility(View.GONE);
             ((TextView) btnSettings).setText(R.string.settings);
             ((TextView) btnSettings).setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_settings, 0, 0, 0);
@@ -900,6 +969,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (iconOnlyButtons) {
             if (cfg.wifiLabelWidth > 0) btnWifi.setMaxWidth(Math.round(cfg.wifiLabelWidth * density));
             else makeIconOnly(btnWifi);
+            makeIconOnly((TextView) btnAmbient);
             makeIconOnly((TextView) btnSettings);
         }
         if (cfg.iconOnlyInputs) makeIconOnly((TextView) btnInputs);
@@ -921,6 +991,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (wallpaperPlayer != null && wallpaperPlayer.focusHeroCard()) return true;
                 // Back to the dock tile Up came from, not wherever the focus finder lands.
                 focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
                 return true;
@@ -932,6 +1003,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             return keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && v.getId() == rightButton;
         };
         btnInputs.setOnKeyListener(pillKeys);
+        btnAmbient.setOnKeyListener(pillKeys);
         btnWifi.setOnKeyListener(pillKeys);
         btnVpn.setOnKeyListener(pillKeys);
         btnSettings.setOnKeyListener(pillKeys);
@@ -939,7 +1011,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         btnLibraryTop.setOnKeyListener(pillKeys);
         for (View button : topAppButtons) button.setOnKeyListener(pillKeys);
         if (advancedEffects) {
-            List<View> pills = new ArrayList<>(Arrays.asList(btnInputs, btnWifi, btnVpn, btnReorder, btnLibraryTop, btnSettings));
+            List<View> pills = new ArrayList<>(Arrays.asList(btnInputs, btnAmbient, btnWifi, btnVpn, btnReorder, btnLibraryTop, btnSettings));
             pills.addAll(topAppButtons);
             for (View button : pills) {
                 button.setOnFocusChangeListener((view, focused) -> view.animate()
@@ -972,6 +1044,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 registerReceiver(wakeReceiver, new IntentFilter(Intent.ACTION_SCREEN_ON));
             }
         }
+        registerPluginWallpaperReceiver();
 
         // From the application, not this activity: on Android 12 a ConnectivityManager keeps the context it was
         // made with (its static sInstance, and the callback Messenger the system holds), so every recreate() left
@@ -1102,6 +1175,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         updateClockVisibility();
         clockRefresh.start();   // with timeReceiver: while Home is visible, paused or not
         tileRefresh.onStart();
+        loadContinueWatching();
+    }
+
+    private void loadContinueWatching() {
+        if (!showContinueWatching || singleRow) {
+            adapter.setContinueItems(Collections.emptyList());
+            return;
+        }
+        if (!ContinueWatching.hasPermission(this)) {
+            if (!continuePermissionAsked) {
+                continuePermissionAsked = true;
+                requestPermissions(new String[]{ContinueWatching.PERMISSION}, REQ_READ_TV_LISTINGS);
+            }
+            return;
+        }
+        continueExecutor.execute(() -> {
+            List<ContinueWatching.Item> items = ContinueWatching.load(this);
+            root.post(() -> {
+                if (!isDestroyed() && adapter != null) adapter.setContinueItems(items);
+            });
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_READ_TV_LISTINGS) loadContinueWatching();
     }
 
     @Override
@@ -1142,7 +1242,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         updatePanel();
         // Back from an app opened from its tile, focus is still on that tile, so the cinematic "Last opened" line kept
         // the time from before this launch ("2 days ago" right after opening it). Refresh it.
-        if (cinematic && heroMeta != null && lastFocused >= 0 && lastFocused < adapter.appCount()) updateHeroMeta(lastFocused);
+        if (cinematic && heroMeta != null && adapter.isAppAt(lastFocused)) updateHeroMeta(lastFocused);
         // The network and Inputs pills keep their state while Home is in the background, and callbacks update them
         // when the network or the inputs change, so this refresh only catches anything missed. Its binder calls
         // (about 7 ms on a TCL C755, most of it WifiManager.getConnectionInfo) would hold up the first frame back
@@ -1158,6 +1258,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (gameDay != null) gameDay.start();
         sky.update();
         wallpaperPlayer.start();
+        syncPluginWallpaper(false);
         handler.postDelayed(minuteTick, MINUTE_MS);
         if (festive && lamp != null) {
             lamp.start();
@@ -1214,8 +1315,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      */
     private void reloadApps(boolean animate, boolean rebuild, boolean entrance) {
         cancelPendingFocusScroll();
-        RecyclerView.ViewHolder footer = grid.findViewHolderForAdapterPosition(adapter.appCount());
-        final boolean restoreLibrary = adapter.isLibraryAt(adapter.appCount()) && footer != null
+        int libPos = adapter.libraryPos();
+        RecyclerView.ViewHolder footer = grid.findViewHolderForAdapterPosition(libPos);
+        final boolean restoreLibrary = adapter.isLibraryAt(libPos) && footer != null
                 && footer.itemView.findViewById(R.id.btnLibrary) != null
                 && footer.itemView.findViewById(R.id.btnLibrary).hasFocus();
         // Capture the app before rebinding can move focus and overwrite its key.
@@ -1245,7 +1347,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         } else {
             // A package change must not steal focus from a top button or the Inputs popup.
             int pos = adapter.positionOf(returnKey);
-            lastFocused = Math.max(0, Math.min(pos >= 0 ? pos : returnSlot, adapter.appCount() - 1));
+            lastFocused = adapter.focusablePosition(Math.max(0, Math.min(pos >= 0 ? pos : returnSlot, adapter.maxAppAdapterPos())));
             lastFocusedKey = adapter.keyAt(lastFocused);
             if (pos < 0) hideHero();
             // A newly installed app may have brought a card with it.
@@ -1415,8 +1517,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (tree.isAlive()) tree.removeOnGlobalFocusChangeListener(glassFocusListener);
         RemoteKeys.release(this);
         cancelHoldOk();
+        continueExecutor.shutdownNow();
         if (gameDay != null) gameDay.shutdown();
         unregisterReceiver(packageReceiver);
+        unregisterReceiver(pluginWallpaperReceiver);
         if (openOnStartOnWake) unregisterReceiver(wakeReceiver);
         wallpaperPlayer.close();
         ConnectivityManager cm = getApplicationContext().getSystemService(ConnectivityManager.class);   // as registered
@@ -1476,7 +1580,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (tileMenuEnabled && !reordering && openPopup == null && cardPrompt == null
                 && event.getKeyCode() == KeyEvent.KEYCODE_MENU) {
             int position = focusedTilePosition();
-            if (position >= 0 && position < adapter.appCount()
+            if (adapter.isAppAt(position)
                     && !getPackageName().equals(adapter.packageAt(position))) {
                 if (RemoteKeys.menuReleased(event.getAction(), event.getFlags())) {
                     onTileLongPress(position, getCurrentFocus());
@@ -1544,7 +1648,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             return;
         }
         if (!beginReorder()) return;
-        focusTile(Math.max(0, Math.min(lastFocused, adapter.movableCount() - 1)));
+        int target = lastFocusedKey != null ? adapter.positionOf(lastFocusedKey) : lastFocused;
+        focusTile(Math.max(0, Math.min(target >= 0 ? target : 0, adapter.movableCount() - 1)));
         Toast.makeText(this, R.string.reorder_hint, Toast.LENGTH_LONG).show();
     }
 
@@ -1689,6 +1794,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** A tile's alpha: the carried tile stays bright; every other tile is dim while reordering, including after a
      * drop, until Back ends the mode. In edit-dock mode, dock tiles other than the chosen place are dimmed. */
     private float tileAlpha(int pos) {
+        if (adapter != null && (adapter.isContinueAt(pos) || adapter.isLibraryAt(pos))) return 1f;
         if (movingKey != null) {
             return pos != RecyclerView.NO_POSITION && movingKey.equals(adapter.keyAt(pos)) ? 1f : 0.45f;
         }
@@ -1928,7 +2034,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Refits the glass to the focused holder once the grid layout and tile dimensions settle. */
     private void refitGlass() {
         if (isDestroyed() || adapter.appCount() == 0 || libraryFocusPending) return;
-        int pos = Math.max(0, Math.min(lastFocused, adapter.appCount() - 1));
+        int pos = adapter.focusablePosition(Math.max(0, Math.min(lastFocused, adapter.maxAppAdapterPos())));
         RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(pos);
         View card = vh == null ? null : vh.itemView.findViewById(R.id.card);
         if (card == null || card.getWidth() <= 0 || !card.isFocused()) return;
@@ -2483,39 +2589,132 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             boolean forward = rtlAppGrid ? keyCode == KeyEvent.KEYCODE_DPAD_LEFT : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
             int last = adapter.focusablePosition(count - 1);
             if (forward && position >= last) {
-                if (adapter.isLibraryAt(count)) focusLibrary();
+                if (adapter.isLibraryAt(adapter.libraryPos())) focusLibrary();
                 return true;
             }
             return !forward && position == 0;
         }
+        int idx = adapter.appIndex(position);
+        if (idx < 0) return false;
         // Horizontal: swallow the key at a row's ends so focus never wraps to the next row or
         // escapes up into the top bar. Mid-row moves fall through to the default focus search.
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
             boolean forward = rtlAppGrid ? keyCode == KeyEvent.KEYCODE_DPAD_LEFT : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
-            if (forward && position == adapter.focusablePosition(count - 1) && adapter.isLibraryAt(count)) {
+            if (forward && position == adapter.focusablePosition(adapter.maxAppAdapterPos())
+                    && adapter.isLibraryAt(adapter.libraryPos())) {
                 focusLibrary();
                 return true;
             }
             // In the dock, the last app is the row's end: the empty slots after it take no focus.
-            int rowCount = position < COLUMNS ? Math.min(count, adapter.dockFilled()) : count;
-            return GridNavigation.atHorizontalEdge(position, rowCount, COLUMNS,
+            int rowCount = idx < COLUMNS ? Math.min(count, adapter.dockFilled()) : count;
+            return GridNavigation.atHorizontalEdge(idx, rowCount, COLUMNS,
                     rtlAppGrid, keyCode == KeyEvent.KEYCODE_DPAD_LEFT);
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            if (position < COLUMNS) return false;          // dock row: let focus move to the top bar
-            target = position - COLUMNS;
-        } else {
-            int lastRowStart = ((count - 1) / COLUMNS) * COLUMNS;
-            if (position >= lastRowStart) {
-                if (adapter.isLibraryAt(count)) focusLibrary();
+            if (idx < COLUMNS) {
+                if (wallpaperPlayer != null && wallpaperPlayer.focusHeroCard()) {
+                    grid.playSoundEffect(SoundEffectConstants.NAVIGATION_UP);
+                    return true;
+                }
+                return false;          // dock row: let focus move to the top bar
+            }
+            if (idx < 2 * COLUMNS && adapter.hasContinueRow()) {
+                focusContinueRow();
+                grid.playSoundEffect(SoundEffectConstants.NAVIGATION_UP);
                 return true;
             }
-            target = Math.min(position + COLUMNS, count - 1);
+            target = adapter.adapterPos(idx - COLUMNS);
+        } else {
+            if (idx < COLUMNS && adapter.hasContinueRow()) {
+                focusContinueRow();
+                grid.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN);
+                return true;
+            }
+            int lastRowStart = ((count - 1) / COLUMNS) * COLUMNS;
+            if (idx >= lastRowStart) {
+                if (adapter.isLibraryAt(adapter.libraryPos())) focusLibrary();
+                return true;
+            }
+            target = adapter.adapterPos(Math.min(idx + COLUMNS, count - 1));
         }
         focusTile(target);
         // The default focus search clicks for Left/Right; Up/Down are handled here, so click for them too.
         grid.playSoundEffect(keyCode == KeyEvent.KEYCODE_DPAD_UP
                 ? SoundEffectConstants.NAVIGATION_UP : SoundEffectConstants.NAVIGATION_DOWN);
+        return true;
+    }
+
+    @Override
+    public void onContinueFocused(int index) {
+        libraryFocusPending = false;
+        hideGlass();
+        hideHero();
+    }
+
+    @Override
+    public boolean onContinueVerticalKey(int index, int keyCode) {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            int col = adapter.isAppAt(lastFocused) ? Math.max(0, adapter.appIndex(lastFocused)) % COLUMNS : 0;
+            if (adapter.appCount() > 0) focusTile(Math.min(col, Math.min(COLUMNS - 1, adapter.appCount() - 1)));
+            else firstTopButton().requestFocus();
+            grid.playSoundEffect(SoundEffectConstants.NAVIGATION_UP);
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            int firstBelow = adapter.adapterPos(COLUMNS);
+            if (firstBelow >= 0) {
+                focusTile(firstBelow);
+                grid.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN);
+            } else if (adapter.isLibraryAt(adapter.libraryPos())) {
+                focusLibrary();
+                grid.playSoundEffect(SoundEffectConstants.NAVIGATION_DOWN);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private void focusContinueRow() {
+        int cPos = adapter.continuePos();
+        if (cPos < 0) return;
+        cancelPendingFocusScroll();
+        RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(cPos);
+        if (vh != null && focusContinueChild(vh.itemView)) return;
+        if (!animations) {
+            grid.scrollToPosition(cPos);
+            grid.post(() -> {
+                RecyclerView.ViewHolder holder = grid.findViewHolderForAdapterPosition(cPos);
+                if (holder != null) focusContinueChild(holder.itemView);
+            });
+            return;
+        }
+        pendingFocusScroll = new RecyclerView.OnScrollListener() {
+            @Override public void onScrollStateChanged(@NonNull RecyclerView rv, int state) {
+                if (state != RecyclerView.SCROLL_STATE_IDLE) return;
+                rv.removeOnScrollListener(this);
+                if (pendingFocusScroll != this) return;
+                pendingFocusScroll = null;
+                RecyclerView.ViewHolder holder = rv.findViewHolderForAdapterPosition(cPos);
+                if (holder != null) focusContinueChild(holder.itemView);
+            }
+        };
+        grid.addOnScrollListener(pendingFocusScroll);
+        grid.smoothScrollToPosition(cPos);
+    }
+
+    private boolean focusContinueChild(View rowView) {
+        RecyclerView list = rowView.findViewById(R.id.cwList);
+        if (list == null || list.getAdapter() == null || list.getAdapter().getItemCount() == 0) return false;
+        int idx = Math.max(0, Math.min(adapter.lastContinueIndex(), list.getAdapter().getItemCount() - 1));
+        revealRect.set(0, 0, rowView.getWidth(), rowView.getHeight());
+        grid.requestChildRectangleOnScreen(rowView, revealRect, reducedMotion);
+        RecyclerView.ViewHolder cardVh = list.findViewHolderForAdapterPosition(idx);
+        if (cardVh != null && cardVh.itemView.requestFocus()) return true;
+        list.scrollToPosition(idx);
+        list.post(() -> {
+            RecyclerView.ViewHolder vh = list.findViewHolderForAdapterPosition(idx);
+            if (vh != null) vh.itemView.requestFocus();
+        });
         return true;
     }
 
@@ -2660,13 +2859,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     @Override public void onLibraryUp() {
         if (adapter.appCount() == 0) { firstTopButton().requestFocus(); return; }
-        int lastRow = ((adapter.appCount() - 1) / COLUMNS) * COLUMNS;
-        focusTile(Math.min(lastRow + lastFocused % COLUMNS, adapter.appCount() - 1));
+        int lastApp = adapter.appCount() - 1;
+        if (adapter.hasContinueRow() && lastApp < COLUMNS) {
+            focusContinueRow();
+            return;
+        }
+        int col = adapter.isAppAt(lastFocused) ? Math.max(0, adapter.appIndex(lastFocused)) % COLUMNS : 0;
+        int lastRow = (lastApp / COLUMNS) * COLUMNS;
+        focusTile(adapter.adapterPos(Math.min(lastRow + col, lastApp)));
     }
 
     private void focusLibrary() {
         cancelPendingFocusScroll();
-        int position = adapter.appCount();
+        int position = adapter.libraryPos();
         if (!adapter.isLibraryAt(position)) return;
         RecyclerView.ViewHolder holder = grid.findViewHolderForAdapterPosition(position);
         if (holder != null) {
@@ -2681,8 +2886,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             grid.scrollToPosition(position);
             grid.post(() -> {
                 if (appLibrary != null || !hasWindowFocus()) return;
-                RecyclerView.ViewHolder footer = grid.findViewHolderForAdapterPosition(adapter.appCount());
-                if (footer != null && adapter.isLibraryAt(adapter.appCount())
+                int libPos = adapter.libraryPos();
+                RecyclerView.ViewHolder footer = grid.findViewHolderForAdapterPosition(libPos);
+                if (footer != null && adapter.isLibraryAt(libPos)
                         && footer.itemView.findViewById(R.id.btnLibrary).requestFocus()) libraryFocusPending = false;
             });
             return;
@@ -2714,11 +2920,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         libraryFocusPending = false;
         cancelPendingFocusScroll();
         if (adapter.appCount() == 0) {
-            if (adapter.isLibraryAt(0)) focusLibrary();
+            if (adapter.isLibraryAt(adapter.libraryPos())) focusLibrary();
             else firstTopButton().requestFocus();
             return;
         }
-        final int pos = adapter.focusablePosition(Math.max(0, Math.min(position, adapter.appCount() - 1)));
+        final int pos = adapter.focusablePosition(Math.max(0, Math.min(position, adapter.maxAppAdapterPos())));
         RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(pos);
         if (vh != null) {
             View card = vh.itemView.findViewById(R.id.card);
@@ -3350,6 +3556,24 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
     }
 
+    @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private void registerPluginWallpaperReceiver() {
+        IntentFilter pluginFilter = new IntentFilter(ProjectivyWallpapers.ACTION_UPDATED);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(pluginWallpaperReceiver, pluginFilter, Context.RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(pluginWallpaperReceiver, pluginFilter);
+        }
+    }
+
+    private void syncPluginWallpaper(boolean force) {
+        ProjectivyWallpapers.syncIfNeeded(this, force, res -> root.post(() -> {
+            if (isDestroyed() || wallpaperPlayer == null) return;
+            wallpaperPlayer.setPluginWallpapers(res.files, res.captions, res.actions,
+                    pluginWallpaperRotationMin, pluginWallpaperDim);
+        }));
+    }
+
     private void open(Intent i) {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
@@ -3357,6 +3581,31 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         } catch (ActivityNotFoundException | SecurityException e) {
             Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void openAmbient() {
+        PackageManager pm = getPackageManager();
+        Intent sleep = new Intent("com.google.android.pano.action.SLEEP");
+        if (pm.resolveActivity(sleep, 0) != null) {
+            open(sleep.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            return;
+        }
+        Intent dream = new Intent(Intent.ACTION_MAIN)
+                .setClassName("com.android.systemui", "com.android.systemui.Somnambulator");
+        if (pm.resolveActivity(dream, 0) != null) {
+            open(dream);
+            return;
+        }
+        open(new Intent(this, ClockActivity.class));
+    }
+
+    private void openAmbientSettings() {
+        Intent ambientSettings = new Intent("com.google.android.tv.settings.ambient");
+        if (getPackageManager().resolveActivity(ambientSettings, 0) != null) {
+            open(ambientSettings);
+            return;
+        }
+        open(systemIntent(Settings.ACTION_DREAM_SETTINGS));
     }
 
     /** `input_sources` in config.xml or a theme: "HW5=23" maps the framework input whose id ends in /HW5 to a vendor
@@ -3816,7 +4065,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 holdOkFired = false;
                 handler.removeCallbacks(holdOkTimer);
                 holdOkPosition = reordering || openPopup != null || cardPrompt != null ? -1 : focusedTilePosition();
-                holdOkKey = holdOkPosition < 0 || holdOkPosition >= adapter.appCount() ? null : adapter.keyAt(holdOkPosition);
+                holdOkKey = holdOkPosition < 0 ? null : adapter.keyAt(holdOkPosition);
                 if (holdOkKey == null) {
                     holdOkDown = -1;
                     return false;
@@ -3864,7 +4113,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         holdOkFired = true;
         if (openPopup != null || reordering) return;   // View's own long click got there first
         int position = holdOkPosition;
-        if (position < 0 || position >= adapter.appCount() || position != focusedTilePosition()) return;
+        if (!adapter.isAppAt(position) || position != focusedTilePosition()) return;
         // Same slot is not enough: tiles may have been rebuilt during the hold, so the app must match too.
         if (!holdOkKey.equals(adapter.keyAt(position))) return;
         View card = getCurrentFocus();

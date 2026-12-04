@@ -32,6 +32,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
@@ -63,6 +64,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         void onLibraryUp();
         /** A tile whose launch_actions entry is "input:<id>": switch to that TV input instead of opening an app. */
         void onOpenInput(String inputId);
+        void onContinueFocused(int index);
+        boolean onContinueVerticalKey(int index, int keyCode);
     }
 
     static final class Entry {
@@ -221,6 +224,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     /** Packages drawn from their icon and name even when they have a banner (config.xml icon_tiles). */
     private final Set<String> iconTiles;
     private final List<Entry> items = new ArrayList<>();
+    private List<ContinueWatching.Item> continueItems = Collections.emptyList();
+    private int lastContinueIndex = 0;
 
     AppAdapter(Context ctx, TileListener listener, int dockSize, Config cfg) {
         this.ctx = ctx;
@@ -398,6 +403,10 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     @NonNull
     @Override
     public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        if (viewType == 2) {
+            View row = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_continue_row, parent, false);
+            return new ContinueHolder(row, ctx, listener, animations);
+        }
         if (viewType == 1) {
             View row = LayoutInflater.from(ctx).inflate(R.layout.row_app_library, parent, false);
             View button = row.findViewById(R.id.btnLibrary);
@@ -415,7 +424,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         float density = parent.getResources().getDisplayMetrics().density;
         int width = parent.getWidth() > 0 ? parent.getWidth() : parent.getMeasuredWidth();
         int inner = width - parent.getPaddingLeft() - parent.getPaddingRight();
-        int w = tileWidthPx(inner, parent.getHeight(), dockSize, rowsBelowDock, dockTitle, dockRow, density), h = tileHeightPx(w);
+        int w = tileWidthPx(inner, parent.getHeight(), dockSize, rowsBelowDock, dockTitle, dockRow, density);
+        int h = Math.round(tileHeightPx(w) * (dockSize >= 7 ? 1.18f : 1f));
         View card = v.findViewById(R.id.card);
         ViewGroup.LayoutParams cardLp = card.getLayoutParams();
         cardLp.width = w;
@@ -446,8 +456,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             View icon = v.findViewById(R.id.icon);
             FrameLayout.LayoutParams iconLp = (FrameLayout.LayoutParams) icon.getLayoutParams();
             float scale = (float) h / (DESIGN_H_DP * density);
-            iconLp.width = iconLp.height = Math.round(48f * density * scale);
-            iconLp.bottomMargin = Math.round(14f * density * scale);
+            iconLp.width = iconLp.height = Math.round(h * 0.64f);
+            iconLp.bottomMargin = Math.round(12f * density * scale);
             icon.setLayoutParams(iconLp);
             View label = v.findViewById(R.id.label);
             label.setPadding(label.getPaddingLeft(), label.getPaddingTop(), label.getPaddingRight(), Math.round(4f * density));
@@ -458,9 +468,15 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     @Override
     @SuppressWarnings("deprecation")
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+        if (isContinueAt(position)) {
+            ((ContinueHolder) holder).bind(continueItems);
+            return;
+        }
         if (isLibraryAt(position)) return;
+        int idx = appIndex(position);
+        if (idx < 0) return;
         Holder h = (Holder) holder;
-        Entry e = items.get(position);
+        Entry e = items.get(idx);
         if (e.kind == Entry.EMPTY) {
             // A free dock slot keeps its place in the row and the band, but shows nothing and takes no focus.
             h.card.setVisibility(View.INVISIBLE);
@@ -563,16 +579,89 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         }
     }
 
+    void setContinueItems(List<ContinueWatching.Item> fresh) {
+        List<ContinueWatching.Item> next = fresh == null ? Collections.emptyList() : new ArrayList<>(fresh);
+        if (sameContinueItems(continueItems, next)) return;
+        continueItems = next;
+        if (lastContinueIndex >= continueItems.size()) {
+            lastContinueIndex = Math.max(0, continueItems.size() - 1);
+        }
+        notifyDataSetChanged();
+    }
+
+    private static boolean sameContinueItems(List<ContinueWatching.Item> a, List<ContinueWatching.Item> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            ContinueWatching.Item x = a.get(i), y = b.get(i);
+            if (!x.intentUri.equals(y.intentUri) || !x.title.equals(y.title)
+                    || !x.posterUri.equals(y.posterUri) || x.progress != y.progress) return false;
+        }
+        return true;
+    }
+
+    int lastContinueIndex() {
+        return Math.max(0, Math.min(lastContinueIndex, Math.max(0, continueItems.size() - 1)));
+    }
+
+    void setLastContinueIndex(int index) {
+        if (index >= 0) lastContinueIndex = index;
+    }
+
+    int continueItemCount() {
+        return continueItems.size();
+    }
+
+    boolean hasContinueRow() {
+        return !reordering && !singleRow && !continueItems.isEmpty();
+    }
+
+    int continuePos() {
+        return hasContinueRow() ? Math.min(dockSize, items.size()) : -1;
+    }
+
+    boolean isContinueAt(int position) {
+        int c = continuePos();
+        return c >= 0 && position == c;
+    }
+
+    int appIndex(int position) {
+        if (position < 0 || isContinueAt(position) || isLibraryAt(position)) return -1;
+        int c = continuePos();
+        int idx = (c >= 0 && position > c) ? position - 1 : position;
+        return idx >= 0 && idx < items.size() ? idx : -1;
+    }
+
+    int adapterPos(int appIdx) {
+        if (appIdx < 0 || appIdx >= items.size()) return -1;
+        int c = continuePos();
+        return (c >= 0 && appIdx >= c) ? appIdx + 1 : appIdx;
+    }
+
+    boolean isAppAt(int position) {
+        return appIndex(position) >= 0;
+    }
+
+    int libraryPos() {
+        return items.size() + (hasContinueRow() ? 1 : 0);
+    }
+
+    int maxAppAdapterPos() {
+        return items.isEmpty() ? 0 : adapterPos(items.size() - 1);
+    }
+
     @Override
     public int getItemCount() {
-        return items.size() + (showLibrary ? 1 : 0);
+        return items.size() + (hasContinueRow() ? 1 : 0) + (showLibrary ? 1 : 0);
     }
 
     int appCount() { return items.size(); }
 
-    boolean isLibraryAt(int position) { return showLibrary && position == items.size(); }
+    boolean isLibraryAt(int position) { return showLibrary && position == libraryPos(); }
 
-    @Override public int getItemViewType(int position) { return isLibraryAt(position) ? 1 : 0; }
+    @Override public int getItemViewType(int position) {
+        if (isContinueAt(position)) return 2;
+        return isLibraryAt(position) ? 1 : 0;
+    }
 
     boolean containsPackage(String pkg) {
         for (Entry entry : items) if (entry.pkg.equals(pkg)) return true;
@@ -581,7 +670,10 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     @Override
     public long getItemId(int position) {
-        return isLibraryAt(position) ? Long.MIN_VALUE : items.get(position).component.flattenToShortString().hashCode();
+        if (isContinueAt(position)) return Long.MIN_VALUE + 1L;
+        if (isLibraryAt(position)) return Long.MIN_VALUE;
+        int idx = appIndex(position);
+        return idx >= 0 ? items.get(idx).component.flattenToShortString().hashCode() : RecyclerView.NO_ID;
     }
 
     /** Uses this saved order and dock size from the next reload() (Order.ranks, Order.docked). */
@@ -602,7 +694,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     /** Reorder mode on or off; takes effect at the next reload() (empty dock slots are left out while on). */
     void setReordering(boolean on) {
+        if (reordering == on) return;
         reordering = on;
+        if (!continueItems.isEmpty()) notifyDataSetChanged();
     }
 
     boolean hasEmptySlots() {
@@ -639,14 +733,15 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     /** Stable key for the app at a position (its component), or null. */
     String keyAt(int position) {
-        return position >= 0 && position < items.size() ? items.get(position).component.flattenToShortString() : null;
+        int idx = appIndex(position);
+        return idx >= 0 ? items.get(idx).component.flattenToShortString() : null;
     }
 
     /** Position of the app with this key, or -1 when it is gone. */
     int positionOf(String key) {
         if (key == null) return -1;
         for (int i = 0; i < items.size(); i++) {
-            if (items.get(i).component.flattenToShortString().equals(key)) return i;
+            if (items.get(i).component.flattenToShortString().equals(key)) return adapterPos(i);
         }
         return -1;
     }
@@ -658,32 +753,39 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     /** A position focus can land on: an empty dock slot gives the last dock app. */
     int focusablePosition(int position) {
-        return DockSlots.focusable(position, docked, emptySlots);
+        if (isContinueAt(position)) return DockSlots.focusable(dockSize - 1, docked, emptySlots);
+        int idx = appIndex(position);
+        if (idx < 0) return DockSlots.focusable(position, docked, emptySlots);
+        return adapterPos(DockSlots.focusable(idx, docked, emptySlots));
     }
 
     String labelAt(int position) {
-        return position >= 0 && position < items.size() ? items.get(position).label : "";
+        int idx = appIndex(position);
+        return idx >= 0 ? items.get(idx).label : "";
     }
 
     String packageAt(int position) {
-        return position >= 0 && position < items.size() ? items.get(position).pkg : null;
+        int idx = appIndex(position);
+        return idx >= 0 ? items.get(idx).pkg : null;
     }
 
     /** The tile's artwork, its banner or else its icon, for the cinematic shelf's backdrop (HeroArt). */
     Drawable artworkAt(int position) {
-        if (position < 0 || position >= items.size()) return null;
-        Entry e = items.get(position);
+        int idx = appIndex(position);
+        if (idx < 0) return null;
+        Entry e = items.get(idx);
         return e.banner != null ? e.banner : e.icon;
     }
 
     float focusScale() {
-        return !animations ? 1f : advancedEffects ? 1.12f : 1.10f;
+        return !animations ? 1f : advancedEffects ? 1.15f : 1.12f;
     }
 
     /** A vivid colour sampled from the app's banner (or icon), cached per entry; a card's accent when it set one. */
     int ambientColorAt(int position) {
-        if (position < 0 || position >= items.size()) return 0xFF444444;
-        Entry e = items.get(position);
+        int idx = appIndex(position);
+        if (idx < 0) return 0xFF444444;
+        Entry e = items.get(idx);
         if (e.ambient == 0) {
             e.ambient = uniformTiles && e.banner == null ? dominantColor(e.icon) : vividColor(e.banner != null ? e.banner : e.icon);
         }
@@ -691,7 +793,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     /** Share of the tile height the icon takes in uniform_tiles mode (onCreateViewHolder). */
-    private static final float ICON_SHARE = 0.62f;
+    private static final float ICON_SHARE = 0.72f;
 
     /**
      * The colour covering most of an icon, for a card that should read as that app: a small saturated badge
@@ -954,7 +1056,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 view.animate().cancel();
                 banner.animate().cancel();
                 name.animate().cancel();
-                float scale = !animations ? 1f : advancedEffects ? 1.12f : 1.10f;
+                float scale = !animations ? 1f : advancedEffects ? 1.15f : 1.12f;
                 float s = focused ? scale : 1f;
                 if (!animations) {
                     view.setScaleX(1f);
@@ -1000,6 +1102,59 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                     listener.onTileFocused(pos, view);
                 }
             });
+        }
+    }
+
+    private final class ContinueHolder extends RecyclerView.ViewHolder {
+        final RecyclerView list;
+        final ContinueRowAdapter rowAdapter;
+        final View arrowLeft;
+        final View arrowRight;
+
+        ContinueHolder(View v, Context ctx, TileListener listener, boolean animations) {
+            super(v);
+            list = v.findViewById(R.id.cwList);
+            arrowLeft = v.findViewById(R.id.cwArrowLeft);
+            arrowRight = v.findViewById(R.id.cwArrowRight);
+            float dp = ctx.getResources().getDisplayMetrics().density;
+            for (View arrow : new View[]{arrowLeft, arrowRight}) {
+                GradientDrawable bg = new GradientDrawable();
+                bg.setShape(GradientDrawable.OVAL);
+                bg.setColor(0xB3141820);
+                bg.setStroke(Math.max(1, Math.round(dp)), 0x26FFFFFF);
+                arrow.setBackground(bg);
+            }
+            list.setLayoutManager(new LinearLayoutManager(ctx, LinearLayoutManager.HORIZONTAL, false));
+            list.setItemAnimator(null);
+            rowAdapter = new ContinueRowAdapter(ctx, new ContinueRowAdapter.RowNavigation() {
+                @Override
+                public void onContinueFocused(int index) {
+                    lastContinueIndex = index;
+                    if (listener != null) listener.onContinueFocused(index);
+                }
+
+                @Override
+                public boolean onContinueVerticalKey(int index, int keyCode) {
+                    return listener != null && listener.onContinueVerticalKey(index, keyCode);
+                }
+            }, animations);
+            list.setAdapter(rowAdapter);
+            list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+                @Override
+                public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                    updateArrows();
+                }
+            });
+        }
+
+        void bind(List<ContinueWatching.Item> items) {
+            rowAdapter.setItems(items);
+            list.post(this::updateArrows);
+        }
+
+        private void updateArrows() {
+            arrowLeft.setVisibility(list.canScrollHorizontally(-1) ? View.VISIBLE : View.INVISIBLE);
+            arrowRight.setVisibility(list.canScrollHorizontally(1) ? View.VISIBLE : View.INVISIBLE);
         }
     }
 }

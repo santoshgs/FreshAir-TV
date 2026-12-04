@@ -113,6 +113,12 @@
             android:layout_marginTop="28dp" />
 
         <TextView
+            android:id="@+id/wallpaperAddonSettings"
+            style="@style/SettingsRow"
+            android:layout_marginTop="10dp"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/animationsChoice"
             style="@style/SettingsRow"
             android:layout_marginTop="28dp" />

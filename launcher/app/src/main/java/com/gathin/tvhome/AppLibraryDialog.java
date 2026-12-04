@@ -407,6 +407,14 @@ final class AppLibraryDialog {
         highlight.setFocusable(false);
         highlight.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         shelf.addView(highlight, new FrameLayout.LayoutParams(dp(144), dp(180)));
+        TextView arrowLeft = makeScrollArrow("\u2039");
+        TextView arrowRight = makeScrollArrow("\u203A");
+        FrameLayout.LayoutParams leftLp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        leftLp.leftMargin = dp(4);
+        FrameLayout.LayoutParams rightLp = new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        rightLp.rightMargin = dp(4);
+        shelf.addView(arrowLeft, leftLp);
+        shelf.addView(arrowRight, rightLp);
         scrollOffset = 0;
         spring = new SpringAnimation(highlight, new FloatPropertyCompat<View>("libraryScrollX") {
             @Override public float getValue(View view) { return view.getTranslationX() + scrollOffset; }
@@ -418,6 +426,7 @@ final class AppLibraryDialog {
             @Override public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
                 scrollOffset += dx;
                 highlight.setTranslationX(highlight.getTranslationX() - dx);
+                updateScrollArrows(rv, arrowLeft, arrowRight);
             }
         });
         panel.addView(shelf, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -429,9 +438,33 @@ final class AppLibraryDialog {
         final int target = position;
         list.post(() -> {
             if (catalog != list || !popup.isShowing()) return;
+            updateScrollArrows(list, arrowLeft, arrowRight);
             RecyclerView.ViewHolder holder = list.findViewHolderForAdapterPosition(target);
             if (holder != null) holder.itemView.requestFocus();
         });
+    }
+
+    private TextView makeScrollArrow(String glyph) {
+        TextView v = new TextView(activity);
+        v.setText(glyph);
+        v.setTextSize(20f);
+        v.setTextColor(0xE6FFFFFF);
+        v.setGravity(Gravity.CENTER);
+        v.setIncludeFontPadding(false);
+        v.setFocusable(false);
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(0xB3141820);
+        bg.setStroke(dp(1), 0x26FFFFFF);
+        v.setBackground(bg);
+        v.setVisibility(View.INVISIBLE);
+        return v;
+    }
+
+    private static void updateScrollArrows(RecyclerView rv, View left, View right) {
+        left.setVisibility(rv.canScrollHorizontally(-1) ? View.VISIBLE : View.INVISIBLE);
+        right.setVisibility(rv.canScrollHorizontally(1) ? View.VISIBLE : View.INVISIBLE);
     }
 
     private void dismissActions() {

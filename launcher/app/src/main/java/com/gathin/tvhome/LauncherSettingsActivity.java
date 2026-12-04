@@ -35,6 +35,7 @@ public final class LauncherSettingsActivity extends Activity {
     private static final String[] CLOCK_FORMATS = {"system", "12", "24"};
     private final TextView[] clockChoices = new TextView[CLOCK_FORMATS.length];
     private TextView wallpaperChoice;
+    private TextView wallpaperAddonSettings;
     private TextView animationsChoice;
     private TextView advancedChoice;
     private TextView followThemeChoice;
@@ -125,6 +126,7 @@ public final class LauncherSettingsActivity extends Activity {
         }
         wallpaperChoice = findViewById(R.id.wallpaperChoice);
         wallpaperChoice.setOnClickListener(v -> showWallpaperPicker());
+        wallpaperAddonSettings = findViewById(R.id.wallpaperAddonSettings);
         animationsChoice = findViewById(R.id.animationsChoice);
         animationsChoice.setOnClickListener(v -> {
             animations = !animations;
@@ -158,6 +160,7 @@ public final class LauncherSettingsActivity extends Activity {
             choices.edit().remove("columns").remove(Config.ROWS_BELOW_DOCK_KEY).remove("animations")
                     .remove("advanced_effects").remove(Config.WALLPAPER_CHOICE_KEY)
                     .remove(Config.DOCK_OPACITY_KEY).remove(Config.CLOCK_FORMAT_KEY).remove(OpenOnStart.KEY).commit();
+            ProjectivyWallpapers.setSelected(this, null);
             Config current = Config.load(this);
             columns = current.columns;
             rowsBelowDock = current.rowsBelowDock;
@@ -190,19 +193,42 @@ public final class LauncherSettingsActivity extends Activity {
         // A theme with a single wallpaper.jpg offers that picture too (Config maps the choice back to it).
         File single = dir == null ? null : new File(dir, Config.WALLPAPER_NAME);
         if (single != null && single.isFile()) images.add(0, single);
-        String[] labels = new String[images.size() + 1];
+        List<ProjectivyWallpapers.ProviderInfo> providers = ProjectivyWallpapers.listProviders(this);
+        int noneIndex = images.size() + providers.size();
+        String[] labels = new String[noneIndex + 1];
         for (int i = 0; i < images.size(); i++) labels[i] = images.get(i).getName();
-        labels[images.size()] = getString(R.string.wallpaper_none);
+        for (int i = 0; i < providers.size(); i++) {
+            labels[images.size() + i] = getString(R.string.wallpaper_addon_choice, providers.get(i).label);
+        }
+        labels[noneIndex] = getString(R.string.wallpaper_none);
+        ProjectivyWallpapers.ProviderInfo activePlugin = ProjectivyWallpapers.selected(this);
         String current = choices.getString(Config.WALLPAPER_CHOICE_KEY, null);
-        int checked = "none".equals(current) ? images.size()
-                : indexOf(images, current);
+        int checked = -1;
+        if (activePlugin != null) {
+            for (int i = 0; i < providers.size(); i++) {
+                if (providers.get(i).packageName.equals(activePlugin.packageName)
+                        && providers.get(i).serviceName.equals(activePlugin.serviceName)) {
+                    checked = images.size() + i;
+                    break;
+                }
+            }
+        } else {
+            checked = "none".equals(current) ? noneIndex : indexOf(images, current);
+        }
         new AlertDialog.Builder(this)
                 .setTitle(R.string.wallpaper_label)
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     dialog.dismiss();
-                    if (which == images.size()) {
+                    if (which == noneIndex) {
+                        ProjectivyWallpapers.setSelected(this, null);
                         choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, "none").apply();
+                    } else if (which >= images.size()) {
+                        ProjectivyWallpapers.ProviderInfo picked = providers.get(which - images.size());
+                        ProjectivyWallpapers.setSelected(this, picked);
+                        choices.edit().remove(Config.WALLPAPER_CHOICE_KEY).apply();
+                        ProjectivyWallpapers.syncIfNeeded(this, true, null);
                     } else {
+                        ProjectivyWallpapers.setSelected(this, null);
                         choices.edit().putString(Config.WALLPAPER_CHOICE_KEY,
                                 images.get(which).getName()).apply();
                     }
@@ -211,6 +237,7 @@ public final class LauncherSettingsActivity extends Activity {
                     refresh();
                 })
                 .setNeutralButton(R.string.wallpaper_theme_default, (dialog, which) -> {
+                    ProjectivyWallpapers.setSelected(this, null);
                     choices.edit().remove(Config.WALLPAPER_CHOICE_KEY).apply();
                     changed();
                     refresh();
@@ -311,11 +338,26 @@ public final class LauncherSettingsActivity extends Activity {
                 getString(advancedEffects ? R.string.on : R.string.off)));
         advancedChoice.setEnabled(animations);
         advancedChoice.setAlpha(animations ? 1f : 0.5f);
+        ProjectivyWallpapers.ProviderInfo activePlugin = ProjectivyWallpapers.selected(this);
         String wallpaperCurrent = choices.getString(Config.WALLPAPER_CHOICE_KEY, null);
-        wallpaperChoice.setText(getString(R.string.wallpaper_state,
-                "none".equals(wallpaperCurrent) ? getString(R.string.wallpaper_none)
-                        : wallpaperCurrent != null ? wallpaperCurrent
-                        : getString(R.string.wallpaper_theme_default)));
+        if (activePlugin != null) {
+            wallpaperChoice.setText(getString(R.string.wallpaper_state,
+                    getString(R.string.wallpaper_addon_choice, activePlugin.label)));
+            Intent addonSettings = ProjectivyWallpapers.settingsIntent(this, activePlugin);
+            if (addonSettings != null) {
+                wallpaperAddonSettings.setText(getString(R.string.wallpaper_addon_configure, activePlugin.label));
+                wallpaperAddonSettings.setOnClickListener(v -> open(addonSettings));
+                wallpaperAddonSettings.setVisibility(View.VISIBLE);
+            } else {
+                wallpaperAddonSettings.setVisibility(View.GONE);
+            }
+        } else {
+            wallpaperAddonSettings.setVisibility(View.GONE);
+            wallpaperChoice.setText(getString(R.string.wallpaper_state,
+                    "none".equals(wallpaperCurrent) ? getString(R.string.wallpaper_none)
+                            : wallpaperCurrent != null ? wallpaperCurrent
+                            : getString(R.string.wallpaper_theme_default)));
+        }
         openOnStartChoice.setText(getString(R.string.open_on_start_state, openOnStartLabel()));
         followThemeChoice.setSelected(!hasOnTvChoices());
     }
@@ -323,7 +365,8 @@ public final class LauncherSettingsActivity extends Activity {
     private boolean hasOnTvChoices() {
         return choices.contains("columns") || choices.contains(Config.ROWS_BELOW_DOCK_KEY)
                 || choices.contains("animations") || choices.contains("advanced_effects")
-                || choices.contains(Config.WALLPAPER_CHOICE_KEY) || choices.contains(Config.DOCK_OPACITY_KEY)
+                || choices.contains(Config.WALLPAPER_CHOICE_KEY) || choices.contains(ProjectivyWallpapers.KEY_PKG)
+                || choices.contains(Config.DOCK_OPACITY_KEY)
                 || choices.contains(Config.CLOCK_FORMAT_KEY) || choices.contains(OpenOnStart.KEY);
     }
 

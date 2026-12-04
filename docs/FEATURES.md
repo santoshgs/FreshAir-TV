@@ -1,4 +1,4 @@
-# GanjurPlex Features & Architecture
+# FreshAir TV Features & Architecture
 
 > **All hits, zero commercials.**
 > Built on [CleanYourTV](https://github.com/Gathin23/cleanyourtv) and tuned for **Google Chromecast with Google TV 4K (`sabrina`, Android 14 / SDK 34)**.

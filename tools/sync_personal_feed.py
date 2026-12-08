@@ -144,7 +144,7 @@ def sync_imdb_to_tmdb(token: str, list_id: str, imdb_ids: list[str], watched_ids
     existing: set[tuple[str, int]] = set()
     if list_id and not is_v3_api_key(token):
         page = 1
-        while page <= 5:
+        while True:
             try:
                 res = tmdb_get(f"/4/list/{list_id}?page={page}", token)
                 for item in res.get("results", []):
@@ -161,7 +161,7 @@ def sync_imdb_to_tmdb(token: str, list_id: str, imdb_ids: list[str], watched_ids
 
     resolved_unwatched: list[dict] = []
     to_add: list[dict] = []
-    for imdb_id in unwatched[:60]:
+    for imdb_id in unwatched:
         try:
             found = tmdb_get(f"/3/find/{imdb_id}?external_source=imdb_id", token)
             movie_res = found.get("movie_results") or []
@@ -186,16 +186,22 @@ def sync_imdb_to_tmdb(token: str, list_id: str, imdb_ids: list[str], watched_ids
             print(f"[tmdb] find {imdb_id} failed: {exc}", file=sys.stderr)
 
     if to_add and list_id and not is_v3_api_key(token):
-        try:
-            http_json(
-                f"https://api.themoviedb.org/4/list/{list_id}/items",
-                headers=tmdb_headers(token),
-                method="POST",
-                body={"items": to_add},
-            )
-            print(f"[tmdb] synced {len(to_add)} unwatched items to list {list_id}")
-        except Exception as exc:
-            print(f"[tmdb] write to list {list_id} skipped (read-only token?): {exc}", file=sys.stderr)
+        synced = 0
+        for i in range(0, len(to_add), 50):
+            batch = to_add[i : i + 50]
+            try:
+                http_json(
+                    f"https://api.themoviedb.org/4/list/{list_id}/items",
+                    headers=tmdb_headers(token),
+                    method="POST",
+                    body={"items": batch},
+                )
+                synced += len(batch)
+            except Exception as exc:
+                print(f"[tmdb] write to list {list_id} skipped (read-only token?): {exc}", file=sys.stderr)
+                break
+        if synced:
+            print(f"[tmdb] synced {synced} unwatched items to list {list_id}")
 
     return resolved_unwatched
 

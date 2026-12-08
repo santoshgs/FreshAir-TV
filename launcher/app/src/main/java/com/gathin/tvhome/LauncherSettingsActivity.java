@@ -40,12 +40,22 @@ public final class LauncherSettingsActivity extends Activity {
     private TextView advancedChoice;
     private TextView followThemeChoice;
     private TextView openOnStartChoice;
+    private TextView continueWatchingChoice;
+    private TextView dockTitleChoice;
+    private TextView pulseScreenChoice;
+    private TextView pulseRegionChoice;
+    private TextView pulseMoviesChoice;
+    private TextView pulseYoutubeChoice;
+    private TextView pulseMemesChoice;
+    private TextView pulseMarketsChoice;
+    private TextView pulseNewsChoice;
     private int columns;
     private int rowsBelowDock;
     private int dockOpacity;
     private String clockFormat;
     private boolean animations;
     private boolean advancedEffects;
+    private boolean dockTitle;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -65,6 +75,7 @@ public final class LauncherSettingsActivity extends Activity {
         clockFormat = config.clockFormat;
         animations = config.animations;
         advancedEffects = config.animations && config.advancedEffects;
+        dockTitle = config.dockTitle;
 
         int[] ids = {R.id.columns4, R.id.columns5, R.id.columns6, R.id.columns7};
         for (int i = 0; i < ids.length; i++) {
@@ -154,6 +165,52 @@ public final class LauncherSettingsActivity extends Activity {
             openOnStartChoice.setVisibility(View.VISIBLE);
             openOnStartChoice.setOnClickListener(v -> showOpenOnStartPicker());
         }
+        continueWatchingChoice = findViewById(R.id.continueWatchingChoice);
+        continueWatchingChoice.setOnClickListener(v -> {
+            PersonalPulse.setContinueWatching(this, !PersonalPulse.showContinueWatching(this));
+            changed();
+            refresh();
+        });
+        dockTitleChoice = findViewById(R.id.dockTitleChoice);
+        dockTitleChoice.setOnClickListener(v -> {
+            dockTitle = !dockTitle;
+            choices.edit().putBoolean(PersonalPulse.KEY_DOCK_TITLE, dockTitle).apply();
+            changed();
+            refresh();
+        });
+        pulseScreenChoice = findViewById(R.id.pulseScreenChoice);
+        pulseScreenChoice.setOnClickListener(v -> {
+            PersonalPulse.setEnabled(this, !PersonalPulse.isEnabled(this));
+            changed();
+            refresh();
+        });
+        pulseRegionChoice = findViewById(R.id.pulseRegionChoice);
+        pulseRegionChoice.setOnClickListener(v -> showRegionPicker());
+        pulseMoviesChoice = findViewById(R.id.pulseMoviesChoice);
+        pulseMoviesChoice.setOnClickListener(v -> {
+            PersonalPulse.setShowMovies(this, !PersonalPulse.showMovies(this));
+            refresh();
+        });
+        pulseYoutubeChoice = findViewById(R.id.pulseYoutubeChoice);
+        pulseYoutubeChoice.setOnClickListener(v -> {
+            PersonalPulse.setShowYoutube(this, !PersonalPulse.showYoutube(this));
+            refresh();
+        });
+        pulseMemesChoice = findViewById(R.id.pulseMemesChoice);
+        pulseMemesChoice.setOnClickListener(v -> {
+            PersonalPulse.setShowMemes(this, !PersonalPulse.showMemes(this));
+            refresh();
+        });
+        pulseMarketsChoice = findViewById(R.id.pulseMarketsChoice);
+        pulseMarketsChoice.setOnClickListener(v -> {
+            PersonalPulse.setShowMarkets(this, !PersonalPulse.showMarkets(this));
+            refresh();
+        });
+        pulseNewsChoice = findViewById(R.id.pulseNewsChoice);
+        pulseNewsChoice.setOnClickListener(v -> {
+            PersonalPulse.setShowNews(this, !PersonalPulse.showNews(this));
+            refresh();
+        });
         followThemeChoice = findViewById(R.id.followThemeChoice);
         followThemeChoice.setOnClickListener(v -> {
             if (!hasOnTvChoices()) return;
@@ -359,7 +416,50 @@ public final class LauncherSettingsActivity extends Activity {
                             : getString(R.string.wallpaper_theme_default)));
         }
         openOnStartChoice.setText(getString(R.string.open_on_start_state, openOnStartLabel()));
+        continueWatchingChoice.setText(getString(R.string.continue_watching_setting,
+                getString(PersonalPulse.showContinueWatching(this) ? R.string.state_on : R.string.state_off)));
+        dockTitleChoice.setText(getString(R.string.dock_title_setting,
+                getString(dockTitle ? R.string.state_on : R.string.state_off)));
+        boolean pulseOn = PersonalPulse.isEnabled(this);
+        pulseScreenChoice.setText(getString(R.string.pulse_screen_label,
+                getString(pulseOn ? R.string.state_on : R.string.state_off)));
+        pulseRegionChoice.setText(getString(R.string.pulse_region_label, PersonalPulse.region(this)));
+        pulseMoviesChoice.setText(getString(R.string.pulse_mod_movies,
+                getString(PersonalPulse.showMovies(this) ? R.string.state_on : R.string.state_off)));
+        pulseYoutubeChoice.setText(getString(R.string.pulse_mod_youtube,
+                getString(PersonalPulse.showYoutube(this) ? R.string.state_on : R.string.state_off)));
+        pulseMemesChoice.setText(getString(R.string.pulse_mod_memes,
+                getString(PersonalPulse.showMemes(this) ? R.string.state_on : R.string.state_off)));
+        pulseMarketsChoice.setText(getString(R.string.pulse_mod_markets,
+                getString(PersonalPulse.showMarkets(this) ? R.string.state_on : R.string.state_off)));
+        pulseNewsChoice.setText(getString(R.string.pulse_mod_news,
+                getString(PersonalPulse.showNews(this) ? R.string.state_on : R.string.state_off)));
+        for (TextView row : new TextView[]{pulseRegionChoice, pulseMoviesChoice, pulseYoutubeChoice,
+                pulseMemesChoice, pulseMarketsChoice, pulseNewsChoice}) {
+            row.setEnabled(pulseOn);
+            row.setAlpha(pulseOn ? 1f : 0.45f);
+        }
         followThemeChoice.setSelected(!hasOnTvChoices());
+    }
+
+    private void showRegionPicker() {
+        String current = PersonalPulse.region(this);
+        int checked = 0;
+        for (int i = 0; i < PersonalPulse.REGIONS.length; i++) {
+            if (PersonalPulse.REGIONS[i].equals(current)) {
+                checked = i;
+                break;
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.pulse_region_label, current))
+                .setSingleChoiceItems(PersonalPulse.REGIONS, checked, (dialog, which) -> {
+                    PersonalPulse.setRegion(this, PersonalPulse.REGIONS[which]);
+                    refresh();
+                    dialog.dismiss();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private boolean hasOnTvChoices() {

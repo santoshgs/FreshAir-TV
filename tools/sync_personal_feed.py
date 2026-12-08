@@ -1,0 +1,433 @@
+#!/usr/bin/env python3
+"""Sync IMDb watchlist to TMDB v4 list and build docs/data/personal-feed.json for FreshAir-TV."""
+
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import io
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT_FILE = ROOT / "docs" / "data" / "personal-feed.json"
+USER_AGENT = "FreshAirTV-FeedBot/1.0 (https://github.com/santoshgs/FreshAir-TV)"
+
+DEFAULT_REGIONS = ["CA", "US", "GB", "IN", "AU", "DE", "FR", "JP"]
+DEFAULT_YT_CHANNELS = [
+    "UCsBjURrPoezykLs9EqgamOA",  # Fireship
+    "UCHnyfMqiRRG1u-2MsSQLbXA",  # Veritasium
+    "UCBJycsmduvYEL83R_U4JriQ",  # MKBHD
+]
+DEFAULT_MEME_SUBS = ["memes", "ProgrammerHumor", "movies"]
+DEFAULT_MARKETS = [
+    ("^GSPC", "S&P 500"),
+    ("^IXIC", "NASDAQ"),
+    ("^GSPTSE", "TSX"),
+    ("BTC-USD", "BTC"),
+    ("ETH-USD", "ETH"),
+]
+DEFAULT_NEWS_FEEDS = [
+    ("BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml"),
+    ("Hacker News", "https://hnrss.org/frontpage?points=120"),
+]
+
+
+def http_get(url: str, headers: dict[str, str] | None = None, timeout: int = 15) -> bytes:
+    req_headers = {"User-Agent": USER_AGENT, "Accept": "*/*"}
+    if headers:
+        req_headers.update(headers)
+    req = urllib.request.Request(url, headers=req_headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def http_json(url: str, headers: dict[str, str] | None = None, method: str = "GET", body: dict | None = None) -> dict:
+    req_headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    if headers:
+        req_headers.update(headers)
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        req_headers["Content-Type"] = "application/json;charset=utf-8"
+    req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def parse_imdb_ids_from_csv(raw_csv: str) -> list[str]:
+    ids: list[str] = []
+    seen: set[str] = set()
+    reader = csv.DictReader(io.StringIO(raw_csv))
+    for row in reader:
+        val = (row.get("Const") or row.get("const") or row.get("IMDb ID") or "").strip()
+        if re.fullmatch(r"tt\d+", val) and val not in seen:
+            seen.add(val)
+            ids.append(val)
+    if not ids:
+        for match in re.findall(r"\btt\d{6,10}\b", raw_csv):
+            if match not in seen:
+                seen.add(match)
+                ids.append(match)
+    return ids
+
+
+def load_imdb_ids(list_id: str, csv_input: str) -> list[str]:
+    if csv_input.strip():
+        p = Path(csv_input.strip())
+        raw = p.read_text(encoding="utf-8", errors="ignore") if p.is_file() else csv_input
+        return parse_imdb_ids_from_csv(raw)
+    if not list_id.strip():
+        return []
+    lid = list_id.strip()
+    for url in (
+        f"https://www.imdb.com/list/{lid}/export",
+        f"https://www.imdb.com/list/{lid}/",
+        f"https://www.imdb.com/user/{lid}/watchlist",
+    ):
+        try:
+            raw = http_get(url).decode("utf-8", errors="ignore")
+            ids = parse_imdb_ids_from_csv(raw) if "Const" in raw else []
+            if not ids:
+                seen: set[str] = set()
+                for m in re.findall(r"/title/(tt\d{6,10})", raw):
+                    if m not in seen:
+                        seen.add(m)
+                        ids.append(m)
+            if ids:
+                return ids
+        except Exception as exc:
+            print(f"[imdb] fetch failed for {url}: {exc}", file=sys.stderr)
+    return []
+
+
+def tmdb_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token.strip()}"}
+
+
+def sync_imdb_to_tmdb(token: str, list_id: str, imdb_ids: list[str], watched_ids: set[str]) -> None:
+    if not token or not list_id or not imdb_ids:
+        return
+    headers = tmdb_headers(token)
+    unwatched = [i for i in imdb_ids if i not in watched_ids]
+    if not unwatched:
+        return
+
+    existing: set[tuple[str, int]] = set()
+    page = 1
+    while page <= 5:
+        try:
+            res = http_json(f"https://api.themoviedb.org/4/list/{list_id}?page={page}", headers=headers)
+            for item in res.get("results", []):
+                mtype = item.get("media_type") or ("movie" if item.get("title") else "tv")
+                mid = item.get("id")
+                if mid:
+                    existing.add((mtype, int(mid)))
+            if page >= int(res.get("total_pages", 1)):
+                break
+            page += 1
+        except Exception as exc:
+            print(f"[tmdb] read list page {page} failed: {exc}", file=sys.stderr)
+            break
+
+    to_add: list[dict] = []
+    for imdb_id in unwatched[:60]:
+        try:
+            found = http_json(
+                f"https://api.themoviedb.org/3/find/{imdb_id}?external_source=imdb_id",
+                headers=headers,
+            )
+            movie_res = found.get("movie_results") or []
+            tv_res = found.get("tv_results") or []
+            if movie_res:
+                mid = int(movie_res[0]["id"])
+                if ("movie", mid) not in existing:
+                    to_add.append({"media_type": "movie", "media_id": mid})
+                    existing.add(("movie", mid))
+            elif tv_res:
+                tid = int(tv_res[0]["id"])
+                if ("tv", tid) not in existing:
+                    to_add.append({"media_type": "tv", "media_id": tid})
+                    existing.add(("tv", tid))
+        except Exception as exc:
+            print(f"[tmdb] find {imdb_id} failed: {exc}", file=sys.stderr)
+
+    if to_add:
+        try:
+            http_json(
+                f"https://api.themoviedb.org/4/list/{list_id}/items",
+                headers=headers,
+                method="POST",
+                body={"items": to_add},
+            )
+            print(f"[tmdb] synced {len(to_add)} unwatched items to list {list_id}")
+        except Exception as exc:
+            print(f"[tmdb] add items failed: {exc}", file=sys.stderr)
+
+
+def fetch_providers(token: str, media_type: str, tmdb_id: int, regions: list[str]) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    try:
+        res = http_json(
+            f"https://api.themoviedb.org/3/{media_type}/{tmdb_id}/watch/providers",
+            headers=tmdb_headers(token),
+        )
+        results = res.get("results") or {}
+        for region in regions:
+            rdata = results.get(region) or {}
+            names: list[str] = []
+            for bucket in ("flatrate", "free", "ads"):
+                for p in rdata.get(bucket) or []:
+                    pname = (p.get("provider_name") or "").strip()
+                    if pname and pname not in names:
+                        names.append(pname)
+            if names:
+                out[region] = names[:3]
+    except Exception:
+        pass
+    return out
+
+
+def fetch_movies(token: str, list_id: str, regions: list[str]) -> tuple[list[dict], dict]:
+    if not token:
+        return [], {"watchlistCount": 0, "trendingOverlapCount": 0}
+    headers = tmdb_headers(token)
+    watchlist_items: list[dict] = []
+    trending_items: list[dict] = []
+
+    if list_id:
+        try:
+            res = http_json(f"https://api.themoviedb.org/4/list/{list_id}?page=1", headers=headers)
+            watchlist_items = res.get("results") or []
+        except Exception as exc:
+            print(f"[tmdb] watchlist fetch failed: {exc}", file=sys.stderr)
+
+    try:
+        res = http_json("https://api.themoviedb.org/3/trending/movie/day", headers=headers)
+        trending_items = res.get("results") or []
+    except Exception as exc:
+        print(f"[tmdb] trending fetch failed: {exc}", file=sys.stderr)
+
+    trending_keys = {("movie", int(i["id"])) for i in trending_items if i.get("id")}
+    watchlist_keys = {
+        ((i.get("media_type") or ("movie" if i.get("title") else "tv")), int(i["id"]))
+        for i in watchlist_items
+        if i.get("id")
+    }
+    overlap_count = len(trending_keys & watchlist_keys)
+
+    def normalize(raw: dict, from_watchlist: bool) -> dict | None:
+        mid = raw.get("id")
+        if not mid:
+            return None
+        mtype = raw.get("media_type") or ("movie" if raw.get("title") else "tv")
+        title = (raw.get("title") or raw.get("name") or "").strip()
+        if not title:
+            return None
+        date_str = (raw.get("release_date") or raw.get("first_air_date") or "").strip()
+        year = date_str[:4] if len(date_str) >= 4 else ""
+        poster = raw.get("poster_path") or ""
+        backdrop = raw.get("backdrop_path") or ""
+        overview = re.sub(r"\s+", " ", (raw.get("overview") or "").strip())
+        if len(overview) > 160:
+            overview = overview[:157].rstrip() + "..."
+        key = (mtype, int(mid))
+        return {
+            "id": int(mid),
+            "mediaType": mtype,
+            "title": title,
+            "year": year,
+            "rating": round(float(raw.get("vote_average") or 0.0), 1),
+            "overview": overview,
+            "poster": f"https://image.tmdb.org/t/p/w342{poster}" if poster else "",
+            "backdrop": f"https://image.tmdb.org/t/p/w780{backdrop}" if backdrop else "",
+            "onWatchlist": from_watchlist or (key in watchlist_keys),
+            "trendingOverlap": key in (trending_keys & watchlist_keys),
+            "providers": fetch_providers(token, mtype, int(mid), regions),
+        }
+
+    # Interleave watchlist + trending picks, deduplicated, max 18 items
+    seen: set[tuple[str, int]] = set()
+    blended: list[dict] = []
+    wi, ti = 0, 0
+    while len(blended) < 18 and (wi < len(watchlist_items) or ti < len(trending_items)):
+        for source, idx, is_wl in ((watchlist_items, wi, True), (trending_items, ti, False)):
+            if len(blended) >= 18:
+                break
+            if idx < len(source):
+                raw = source[idx]
+                mtype = raw.get("media_type") or ("movie" if raw.get("title") else "tv")
+                mid = int(raw.get("id") or 0)
+                if mid and (mtype, mid) not in seen:
+                    item = normalize(raw, is_wl)
+                    if item:
+                        seen.add((mtype, mid))
+                        blended.append(item)
+        wi += 1
+        ti += 1
+
+    return blended, {
+        "watchlistCount": len(watchlist_keys),
+        "trendingOverlapCount": overlap_count,
+    }
+
+
+def fetch_youtube(channel_ids: list[str]) -> list[dict]:
+    ns = {
+        "atom": "http://www.w3.org/2005/Atom",
+        "yt": "http://www.youtube.com/xml/schemas/2015",
+        "media": "http://search.yahoo.com/mrss/",
+    }
+    videos: list[dict] = []
+    for cid in channel_ids[:6]:
+        cid = cid.strip()
+        if not cid:
+            continue
+        try:
+            raw = http_get(f"https://www.youtube.com/feeds/videos.xml?channel_id={cid}")
+            root = ET.fromstring(raw)
+            channel_name = (root.findtext("atom:title", default="", namespaces=ns) or "").strip()
+            for entry in root.findall("atom:entry", ns)[:3]:
+                vid = (entry.findtext("yt:videoId", default="", namespaces=ns) or "").strip()
+                title = (entry.findtext("atom:title", default="", namespaces=ns) or "").strip()
+                published = (entry.findtext("atom:published", default="", namespaces=ns) or "")[:10]
+                if not vid or not title:
+                    continue
+                videos.append({
+                    "videoId": vid,
+                    "title": title,
+                    "channel": channel_name,
+                    "published": published,
+                    "thumbnail": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                    "url": f"https://www.youtube.com/watch?v={vid}",
+                })
+        except Exception as exc:
+            print(f"[youtube] feed {cid} failed: {exc}", file=sys.stderr)
+    videos.sort(key=lambda v: v.get("published", ""), reverse=True)
+    return videos[:8]
+
+
+def fetch_memes(subreddits: list[str]) -> list[dict]:
+    posts: list[dict] = []
+    image_re = re.compile(r"^https?://.*\.(jpg|jpeg|png|webp)(\?.*)?$", re.IGNORECASE)
+    for sub in subreddits[:4]:
+        sub = sub.strip()
+        if not sub:
+            continue
+        try:
+            data = http_json(f"https://www.reddit.com/r/{sub}/top.json?t=day&limit=10")
+            for child in (data.get("data") or {}).get("children") or []:
+                d = child.get("data") or {}
+                if d.get("over_18") or d.get("stickied"):
+                    continue
+                img = (d.get("url_overridden_by_dest") or d.get("url") or "").strip()
+                if not image_re.match(img):
+                    continue
+                title = (d.get("title") or "").strip()
+                if not title:
+                    continue
+                posts.append({
+                    "title": title[:120],
+                    "subreddit": f"r/{sub}",
+                    "imageUrl": img,
+                    "permalink": f"https://www.reddit.com{d.get('permalink', '')}",
+                })
+                if len(posts) >= 5:
+                    return posts
+        except Exception as exc:
+            print(f"[memes] r/{sub} failed: {exc}", file=sys.stderr)
+    return posts[:5]
+
+
+def fetch_markets() -> list[dict]:
+    out: list[dict] = []
+    for symbol, label in DEFAULT_MARKETS:
+        try:
+            encoded = urllib.parse.quote(symbol, safe="")
+            data = http_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded}?range=1d&interval=1d")
+            meta = (((data.get("chart") or {}).get("result") or [{}])[0]).get("meta") or {}
+            price = meta.get("regularMarketPrice")
+            prev = meta.get("chartPreviousClose") or meta.get("previousClose")
+            if price is None:
+                continue
+            pct = ((float(price) - float(prev)) / float(prev) * 100.0) if prev else 0.0
+            out.append({
+                "symbol": symbol,
+                "label": label,
+                "price": round(float(price), 2),
+                "changePct": round(pct, 2),
+            })
+        except Exception as exc:
+            print(f"[markets] {symbol} failed: {exc}", file=sys.stderr)
+    return out
+
+
+def fetch_news() -> list[dict]:
+    items: list[dict] = []
+    for source, url in DEFAULT_NEWS_FEEDS:
+        try:
+            raw = http_get(url)
+            root = ET.fromstring(raw)
+            for item in root.findall(".//item")[:3]:
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                pub = (item.findtext("pubDate") or "").strip()[:16]
+                if not title or not link:
+                    continue
+                items.append({
+                    "title": title[:140],
+                    "source": source,
+                    "published": pub,
+                    "url": link,
+                })
+        except Exception as exc:
+            print(f"[news] {source} failed: {exc}", file=sys.stderr)
+    return items[:6]
+
+
+def main() -> int:
+    regions = [r.strip().upper() for r in os.environ.get("WATCH_REGIONS", ",".join(DEFAULT_REGIONS)).split(",") if r.strip()]
+    if not regions:
+        regions = list(DEFAULT_REGIONS)
+
+    tmdb_token = os.environ.get("TMDB_ACCESS_TOKEN", "").strip()
+    tmdb_list_id = os.environ.get("TMDB_LIST_ID", "").strip()
+    imdb_list_id = os.environ.get("IMDB_WATCHLIST_ID", "").strip()
+    imdb_csv = os.environ.get("IMDB_WATCHLIST_CSV", "").strip()
+    imdb_ratings_csv = os.environ.get("IMDB_RATINGS_CSV", "").strip()
+
+    imdb_ids = load_imdb_ids(imdb_list_id, imdb_csv)
+    watched_ids = set(parse_imdb_ids_from_csv(imdb_ratings_csv)) if imdb_ratings_csv else set()
+    sync_imdb_to_tmdb(tmdb_token, tmdb_list_id, imdb_ids, watched_ids)
+
+    movies, stats = fetch_movies(tmdb_token, tmdb_list_id, regions)
+    yt_channels = [c.strip() for c in os.environ.get("YOUTUBE_CHANNEL_IDS", ",".join(DEFAULT_YT_CHANNELS)).split(",") if c.strip()]
+    meme_subs = [s.strip() for s in os.environ.get("MEME_SUBREDDITS", ",".join(DEFAULT_MEME_SUBS)).split(",") if s.strip()]
+
+    payload = {
+        "updatedAt": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "regions": regions,
+        "stats": stats,
+        "movies": movies,
+        "youtube": fetch_youtube(yt_channels),
+        "memes": fetch_memes(meme_subs),
+        "markets": fetch_markets(),
+        "news": fetch_news(),
+    }
+
+    OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    OUT_FILE.write_text(json.dumps(payload, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
+    size_kb = OUT_FILE.stat().st_size / 1024.0
+    print(f"Wrote {OUT_FILE} ({size_kb:.1f} KB)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

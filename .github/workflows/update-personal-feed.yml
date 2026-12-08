@@ -1,0 +1,40 @@
+name: Update Personal Pulse Feed
+
+on:
+  schedule:
+    - cron: "0 11 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-feed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Sync IMDb watchlist to TMDB and build personal-feed.json
+        env:
+          TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
+          TMDB_LIST_ID: ${{ vars.TMDB_LIST_ID || secrets.TMDB_LIST_ID }}
+          IMDB_WATCHLIST_ID: ${{ vars.IMDB_WATCHLIST_ID || secrets.IMDB_WATCHLIST_ID }}
+          IMDB_WATCHLIST_CSV: ${{ secrets.IMDB_WATCHLIST_CSV }}
+          IMDB_RATINGS_CSV: ${{ secrets.IMDB_RATINGS_CSV }}
+          WATCH_REGIONS: ${{ vars.WATCH_REGIONS || 'CA,US,GB,IN,AU,DE,FR,JP' }}
+          YOUTUBE_CHANNEL_IDS: ${{ vars.YOUTUBE_CHANNEL_IDS }}
+          MEME_SUBREDDITS: ${{ vars.MEME_SUBREDDITS }}
+        run: python3 tools/sync_personal_feed.py
+      - name: Commit updated personal-feed.json
+        run: |
+          if [ -n "$(git status --porcelain docs/data/personal-feed.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add docs/data/personal-feed.json
+            git commit -m "chore: update personal-feed.json"
+            git push
+          else
+            echo "No changes to personal-feed.json"
+          fi

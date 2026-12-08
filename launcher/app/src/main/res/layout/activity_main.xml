@@ -342,6 +342,14 @@
                     android:nextFocusDown="@+id/grid" />
 
                 <TextView
+                    android:id="@+id/btnPulse"
+                    style="@style/TopButtonIcon"
+                    android:visibility="gone"
+                    android:contentDescription="@string/pulse_title"
+                    android:drawableStart="@drawable/ic_pulse"
+                    android:nextFocusDown="@+id/grid" />
+
+                <TextView
                     android:id="@+id/btnAmbient"
                     style="@style/TopButton"
                     android:text="@string/ambient"

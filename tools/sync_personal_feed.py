@@ -225,34 +225,48 @@ def fetch_details(token: str, media_type: str, tmdb_id: int) -> tuple[str, str, 
     return runtime_str, genres_str, cast_list
 
 
-def fetch_providers(token: str, media_type: str, tmdb_id: int, regions: list[str]) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+def fetch_providers(
+    token: str, media_type: str, tmdb_id: int, regions: list[str]
+) -> tuple[dict[str, list[str]], dict[str, list[str]], dict[str, list[str]], dict[str, list[str]]]:
     stream_out: dict[str, list[str]] = {}
+    stream_logos: dict[str, list[str]] = {}
     rent_out: dict[str, list[str]] = {}
+    rent_logos: dict[str, list[str]] = {}
     try:
         res = tmdb_get(f"/3/{media_type}/{tmdb_id}/watch/providers", token)
         results = res.get("results") or {}
         for region in regions:
             rdata = results.get(region) or {}
             names: list[str] = []
+            logos: list[str] = []
             for bucket in ("flatrate", "free", "ads"):
                 for p in rdata.get(bucket) or []:
                     pname = (p.get("provider_name") or "").strip()
                     if pname and pname not in names:
                         names.append(pname)
+                        lp = p.get("logo_path") or ""
+                        logos.append(f"https://image.tmdb.org/t/p/w92{lp}" if lp else "")
             if names:
                 stream_out[region] = names[:3]
+                if any(logos[:3]):
+                    stream_logos[region] = [u for u in logos[:3] if u]
             else:
                 rnames: list[str] = []
+                rlogos: list[str] = []
                 for bucket in ("rent", "buy"):
                     for p in rdata.get(bucket) or []:
                         pname = (p.get("provider_name") or "").strip()
                         if pname and pname not in rnames:
                             rnames.append(pname)
+                            lp = p.get("logo_path") or ""
+                            rlogos.append(f"https://image.tmdb.org/t/p/w92{lp}" if lp else "")
                 if rnames:
                     rent_out[region] = rnames[:3]
+                    if any(rlogos[:3]):
+                        rent_logos[region] = [u for u in rlogos[:3] if u]
     except Exception:
         pass
-    return stream_out, rent_out
+    return stream_out, stream_logos, rent_out, rent_logos
 
 
 def fetch_movies(token: str, list_id: str, regions: list[str], fallback_watchlist: list[dict] | None = None) -> tuple[list[dict], dict]:
@@ -311,7 +325,7 @@ def fetch_movies(token: str, list_id: str, regions: list[str], fallback_watchlis
             overview = overview[:257].rstrip() + "..."
         key = (mtype, int(mid))
         runtime_str, genres_str, cast_list = fetch_details(token, mtype, int(mid))
-        stream_prov, rent_prov = fetch_providers(token, mtype, int(mid), regions)
+        stream_prov, stream_logos, rent_prov, rent_logos = fetch_providers(token, mtype, int(mid), regions)
         return {
             "id": int(mid),
             "mediaType": mtype,
@@ -326,7 +340,9 @@ def fetch_movies(token: str, list_id: str, regions: list[str], fallback_watchlis
             "onWatchlist": from_watchlist or (key in watchlist_keys),
             "trendingOverlap": key in (trending_keys & watchlist_keys),
             "providers": stream_prov,
+            "providerLogos": stream_logos,
             "rentProviders": rent_prov,
+            "rentProviderLogos": rent_logos,
             "cast": cast_list,
         }
 

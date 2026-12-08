@@ -86,13 +86,18 @@ final class PersonalPulse {
         final boolean onWatchlist;
         final boolean trendingOverlap;
         final Map<String, List<String>> providers;
+        final Map<String, List<String>> providerLogos;
         final Map<String, List<String>> rentProviders;
+        final Map<String, List<String>> rentProviderLogos;
         final List<CastMember> cast;
 
         MovieItem(int id, String title, String year, double rating, String runtime, String genres,
                   String overview, String posterUrl, String backdropUrl, boolean onWatchlist,
                   boolean trendingOverlap, Map<String, List<String>> providers,
-                  Map<String, List<String>> rentProviders, List<CastMember> cast) {
+                  Map<String, List<String>> providerLogos,
+                  Map<String, List<String>> rentProviders,
+                  Map<String, List<String>> rentProviderLogos,
+                  List<CastMember> cast) {
             this.id = id;
             this.title = title;
             this.year = year;
@@ -105,7 +110,9 @@ final class PersonalPulse {
             this.onWatchlist = onWatchlist;
             this.trendingOverlap = trendingOverlap;
             this.providers = providers;
+            this.providerLogos = providerLogos;
             this.rentProviders = rentProviders;
+            this.rentProviderLogos = rentProviderLogos;
             this.cast = cast;
         }
 
@@ -115,10 +122,20 @@ final class PersonalPulse {
             return String.join(" \u00B7 ", list);
         }
 
+        List<String> providerLogosFor(String region) {
+            List<String> list = providerLogos.get(region);
+            return list == null ? Collections.emptyList() : list;
+        }
+
         String rentProvidersFor(String region) {
             List<String> list = rentProviders.get(region);
             if (list == null || list.isEmpty()) return "";
             return String.join(" \u00B7 ", list);
+        }
+
+        List<String> rentProviderLogosFor(String region) {
+            List<String> list = rentProviderLogos.get(region);
+            return list == null ? Collections.emptyList() : list;
         }
     }
 
@@ -285,7 +302,9 @@ final class PersonalPulse {
                     JSONObject o = mArr.optJSONObject(i);
                     if (o == null) continue;
                     Map<String, List<String>> prov = parseRegionMap(o.optJSONObject("providers"));
+                    Map<String, List<String>> provLogos = parseRegionMap(o.optJSONObject("providerLogos"));
                     Map<String, List<String>> rentProv = parseRegionMap(o.optJSONObject("rentProviders"));
+                    Map<String, List<String>> rentProvLogos = parseRegionMap(o.optJSONObject("rentProviderLogos"));
                     List<CastMember> cast = new ArrayList<>();
                     JSONArray cArr = o.optJSONArray("cast");
                     if (cArr != null) {
@@ -311,7 +330,9 @@ final class PersonalPulse {
                             o.optBoolean("onWatchlist", false),
                             o.optBoolean("trendingOverlap", false),
                             prov,
+                            provLogos,
                             rentProv,
+                            rentProvLogos,
                             cast));
                 }
             }

@@ -14,6 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -150,11 +151,13 @@ public final class PulseActivity extends Activity {
                 String badge = m.trendingOverlap ? "\u2605 Trending"
                         : m.onWatchlist ? "\u2605 Watchlist"
                         : "Trending";
+                List<String> provLogos = m.providerLogosFor(region);
+                if (provLogos.isEmpty()) provLogos = m.rentProviderLogosFor(region);
                 String img = !m.posterUrl.isEmpty() ? m.posterUrl : m.backdropUrl;
                 String preview = m.title + (sub.length() > 0 ? " (" + sub + ")" : "")
                         + (!prov.isEmpty() ? " \u00B7 " + prov : "")
                         + (!m.overview.isEmpty() ? " — " + m.overview : "");
-                cards.add(new CardEntry(m.title, sub.toString(), img, badge, prov, preview,
+                cards.add(new CardEntry(m.title, sub.toString(), img, badge, prov, provLogos, preview,
                         () -> showMovieDialog(m)));
             }
             shelves.add(new Shelf(getString(R.string.pulse_movies_title, region), true, cards));
@@ -165,8 +168,8 @@ public final class PulseActivity extends Activity {
                 List<CardEntry> cards = new ArrayList<>();
                 for (ContinueWatching.Item item : appShelf.items) {
                     String preview = item.title + (item.subtitle.isEmpty() ? "" : " \u00B7 " + item.subtitle);
-                    cards.add(new CardEntry(item.title, item.subtitle, item.posterUri, "", "", preview,
-                            () -> launchIntentUri(item.intentUri)));
+                    cards.add(new CardEntry(item.title, item.subtitle, item.posterUri, "", "",
+                            Collections.emptyList(), preview, () -> launchIntentUri(item.intentUri)));
                 }
                 shelves.add(new Shelf("From " + appShelf.appLabel, false, cards));
             }
@@ -177,7 +180,8 @@ public final class PulseActivity extends Activity {
             for (PersonalPulse.YoutubeItem y : latestFeed.youtube) {
                 String sub = y.channel.isEmpty() ? y.published : y.channel;
                 String preview = y.title + (sub.isEmpty() ? "" : " \u00B7 " + sub + " (Plays in SmartTube)");
-                cards.add(new CardEntry(y.title, sub, y.thumbnail, "", "", preview, () -> {
+                cards.add(new CardEntry(y.title, sub, y.thumbnail, "", "",
+                        Collections.emptyList(), preview, () -> {
                     if (!PersonalPulse.openInSmartTube(this, y.url)) {
                         Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
                     }
@@ -189,8 +193,8 @@ public final class PulseActivity extends Activity {
         if (latestFeed != null && PersonalPulse.showMemes(this) && !latestFeed.memes.isEmpty()) {
             List<CardEntry> cards = new ArrayList<>();
             for (PersonalPulse.MemeItem mm : latestFeed.memes) {
-                cards.add(new CardEntry(mm.title, mm.subreddit, mm.imageUrl, mm.subreddit, "", mm.title,
-                        () -> showMemeLightbox(mm)));
+                cards.add(new CardEntry(mm.title, mm.subreddit, mm.imageUrl, mm.subreddit, "",
+                        Collections.emptyList(), mm.title, () -> showMemeLightbox(mm)));
             }
             shelves.add(new Shelf(getString(R.string.pulse_memes_title), false, cards));
         }
@@ -271,22 +275,26 @@ public final class PulseActivity extends Activity {
         meta.append(m.onWatchlist ? "On Watchlist" : "Trending");
         ((TextView) view.findViewById(R.id.movieDetailMeta)).setText(meta.toString());
 
+        View provRow = view.findViewById(R.id.movieDetailProvidersRow);
+        LinearLayout provLogosRow = view.findViewById(R.id.movieDetailProviderLogos);
         TextView provView = view.findViewById(R.id.movieDetailProviders);
         String prov = m.providersFor(region);
         String rentProv = m.rentProvidersFor(region);
+        List<String> logoUrls = m.providerLogosFor(region);
         if (!prov.isEmpty()) {
             provView.setText("Streaming (" + region + "): " + prov);
             provView.setTextColor(0xFFFFFFFF);
-            provView.setVisibility(View.VISIBLE);
         } else if (!rentProv.isEmpty()) {
             provView.setText("Rent / Buy (" + region + "): " + rentProv);
             provView.setTextColor(0xD9FFFFFF);
-            provView.setVisibility(View.VISIBLE);
+            logoUrls = m.rentProviderLogosFor(region);
         } else {
             provView.setText("Not streaming in " + region);
             provView.setTextColor(0x99FFFFFF);
-            provView.setVisibility(View.VISIBLE);
+            logoUrls = Collections.emptyList();
         }
+        bindLogoRow(provLogosRow, logoUrls, 24, 6);
+        provRow.setVisibility(View.VISIBLE);
 
         TextView overview = view.findViewById(R.id.movieDetailOverview);
         if (m.overview.isEmpty()) overview.setVisibility(View.GONE);
@@ -334,6 +342,36 @@ public final class PulseActivity extends Activity {
         dlg.setContentView(view);
         dlg.show();
         watchBtn.requestFocus();
+    }
+
+    private void bindLogoRow(LinearLayout row, List<String> urls, int sizeDp, int gapDp) {
+        if (row == null) return;
+        row.removeAllViews();
+        if (urls == null || urls.isEmpty()) {
+            row.setVisibility(View.GONE);
+            return;
+        }
+        final float dp = getResources().getDisplayMetrics().density;
+        final int size = Math.round(sizeDp * dp);
+        final int gap = Math.round(gapDp * dp);
+        final float corner = 5f * dp;
+        int count = Math.min(3, urls.size());
+        for (int i = 0; i < count; i++) {
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View v, Outline outline) {
+                    outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), corner);
+                }
+            });
+            iv.setClipToOutline(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+            if (i > 0) lp.setMarginStart(gap);
+            row.addView(iv, lp);
+            PersonalPulse.loadImage(this, urls.get(i), iv);
+        }
+        row.setVisibility(View.VISIBLE);
     }
 
     private void showMemeLightbox(PersonalPulse.MemeItem mm) {
@@ -386,16 +424,18 @@ public final class PulseActivity extends Activity {
         final String imageUrl;
         final String badge;
         final String provider;
+        final List<String> providerLogos;
         final String previewText;
         final Runnable onClick;
 
         CardEntry(String title, String subtitle, String imageUrl, String badge,
-                  String provider, String previewText, Runnable onClick) {
+                  String provider, List<String> providerLogos, String previewText, Runnable onClick) {
             this.title = title;
             this.subtitle = subtitle;
             this.imageUrl = imageUrl;
             this.badge = badge;
             this.provider = provider;
+            this.providerLogos = providerLogos;
             this.previewText = previewText;
             this.onClick = onClick;
         }
@@ -527,6 +567,7 @@ public final class PulseActivity extends Activity {
         final View mediaClip;
         final ImageView image;
         final TextView badge;
+        final LinearLayout providerLogos;
         final TextView providerBadge;
         final TextView title;
         final TextView subtitle;
@@ -538,6 +579,7 @@ public final class PulseActivity extends Activity {
             mediaClip = v.findViewById(R.id.pulseMediaClip);
             image = v.findViewById(R.id.pulseImage);
             badge = v.findViewById(R.id.pulseBadge);
+            providerLogos = v.findViewById(R.id.pulseProviderLogos);
             providerBadge = v.findViewById(R.id.pulseProviderBadge);
             title = v.findViewById(R.id.pulseCardTitle);
             subtitle = v.findViewById(R.id.pulseCardSubtitle);
@@ -570,12 +612,18 @@ public final class PulseActivity extends Activity {
                 badge.setText(entry.badge);
                 badge.setVisibility(View.VISIBLE);
             }
-            if (providerBadge != null) {
-                if (entry.provider.isEmpty()) {
-                    providerBadge.setVisibility(View.GONE);
-                } else {
-                    providerBadge.setText(entry.provider);
-                    providerBadge.setVisibility(View.VISIBLE);
+            if (providerLogos != null && !entry.providerLogos.isEmpty()) {
+                bindLogoRow(providerLogos, entry.providerLogos, 20, 4);
+                if (providerBadge != null) providerBadge.setVisibility(View.GONE);
+            } else {
+                if (providerLogos != null) providerLogos.setVisibility(View.GONE);
+                if (providerBadge != null) {
+                    if (entry.provider.isEmpty()) {
+                        providerBadge.setVisibility(View.GONE);
+                    } else {
+                        providerBadge.setText(entry.provider);
+                        providerBadge.setVisibility(View.VISIBLE);
+                    }
                 }
             }
             PersonalPulse.loadImage(PulseActivity.this, entry.imageUrl, image);

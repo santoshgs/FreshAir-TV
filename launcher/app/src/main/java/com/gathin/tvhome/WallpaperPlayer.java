@@ -161,40 +161,35 @@ final class WallpaperPlayer {
         else update();
     }
 
-    /** Creates the giant top hero card above the dock for plugin wallpapers (e.g. SofaDrop). */
+    /** Creates the full-screen background hero layer for plugin wallpapers (e.g. SofaDrop). */
     private void ensureHeroCard(Context context) {
         if (heroCard == null) {
             heroCard = new FrameLayout(context);
-            final float radius = 20f * dp;
-            heroCard.setOutlineProvider(new ViewOutlineProvider() {
-                @Override
-                public void getOutline(View view, Outline outline) {
-                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
-                }
-            });
-            heroCard.setClipToOutline(true);
 
             if (image.getParent() instanceof ViewGroup) {
                 ((ViewGroup) image.getParent()).removeView(image);
             }
-            image.setScaleType(ImageView.ScaleType.MATRIX);
-            image.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> applyHeroMatrix());
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             heroCard.addView(image, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+            View topScrim = new View(context);
+            topScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x99000000, 0x00000000}));
+            heroCard.addView(topScrim, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.round(92 * dp), Gravity.TOP));
+
             View bottomScrim = new View(context);
             bottomScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                    new int[]{0xC8000000, 0x00000000}));
+                    new int[]{0xD9000000, 0x00000000}));
             heroCard.addView(bottomScrim, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, Math.round(96 * dp), Gravity.BOTTOM));
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.round(196 * dp), Gravity.BOTTOM));
 
             View border = new View(context);
             GradientDrawable borderBg = new GradientDrawable();
             borderBg.setColor(0x00000000);
-            borderBg.setCornerRadius(radius);
-            final int idleStroke = Math.max(1, Math.round(dp));
-            final int focusStroke = Math.max(2, Math.round(2.5f * dp));
-            borderBg.setStroke(idleStroke, 0x26FFFFFF);
+            final int focusStroke = Math.max(2, Math.round(3f * dp));
+            borderBg.setStroke(0, 0x00000000);
             border.setBackground(borderBg);
             heroCard.addView(border, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -202,24 +197,21 @@ final class WallpaperPlayer {
             heroArrowLeft = makeHeroArrow(context, "\u2039");
             heroArrowRight = makeHeroArrow(context, "\u203A");
             FrameLayout.LayoutParams leftLp = new FrameLayout.LayoutParams(
-                    Math.round(30 * dp), Math.round(30 * dp), Gravity.LEFT | Gravity.CENTER_VERTICAL);
-            leftLp.leftMargin = Math.round(10 * dp);
+                    Math.round(34 * dp), Math.round(34 * dp), Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            leftLp.leftMargin = Math.round(16 * dp);
             FrameLayout.LayoutParams rightLp = new FrameLayout.LayoutParams(
-                    Math.round(30 * dp), Math.round(30 * dp), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-            rightLp.rightMargin = Math.round(10 * dp);
+                    Math.round(34 * dp), Math.round(34 * dp), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            rightLp.rightMargin = Math.round(16 * dp);
             heroCard.addView(heroArrowLeft, leftLp);
             heroCard.addView(heroArrowRight, rightLp);
 
             heroCard.setFocusable(true);
             heroCard.setClickable(true);
             heroCard.setOnFocusChangeListener((v, focused) -> {
-                borderBg.setStroke(focused ? focusStroke : idleStroke, focused ? 0xFFFFFFFF : 0x26FFFFFF);
-                float arrowAlpha = focused ? 1f : 0.65f;
+                borderBg.setStroke(focused ? focusStroke : 0, focused ? 0xCCFFFFFF : 0x00000000);
+                float arrowAlpha = focused ? 1f : 0.55f;
                 if (heroArrowLeft != null) heroArrowLeft.setAlpha(arrowAlpha);
                 if (heroArrowRight != null) heroArrowRight.setAlpha(arrowAlpha);
-                v.animate().cancel();
-                v.animate().scaleX(focused ? 1.015f : 1f).scaleY(focused ? 1.015f : 1f)
-                        .setDuration(160).start();
                 if (focused && heroListener != null) heroListener.onHeroFocused();
             });
             heroCard.setOnClickListener(v -> {
@@ -238,17 +230,14 @@ final class WallpaperPlayer {
                 return heroListener != null && heroListener.onHeroVerticalKey(keyCode);
             });
 
-            int cardW = Math.max(1, width - Math.round(72 * dp));
-            int cardH = Math.round(298 * dp);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    cardW, cardH, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            lp.topMargin = Math.round(72 * dp);
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             root.addView(heroCard, 0, lp);
         } else if (image.getParent() != heroCard) {
             if (image.getParent() instanceof ViewGroup) {
                 ((ViewGroup) image.getParent()).removeView(image);
             }
-            image.setScaleType(ImageView.ScaleType.MATRIX);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             heroCard.addView(image, 0, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
@@ -335,12 +324,13 @@ final class WallpaperPlayer {
         image.setImageMatrix(heroMatrix);
     }
 
-    /** Scrolls and fades the giant top hero card away when moving down into Continue watching or apps. */
+    /** Fades the full-screen background hero out when scrolling down into Continue watching or apps. */
     void setHeroScroll(int scrollY) {
         if (!pluginHeroMode || heroCard == null) return;
         int y = Math.max(0, scrollY);
-        heroCard.setTranslationY(-y);
-        heroCard.setAlpha(Math.max(0f, 1f - y / (160f * dp)));
+        float alpha = Math.max(0f, 1f - y / (90f * dp));
+        heroCard.setAlpha(alpha);
+        heroCard.setVisibility(alpha <= 0.02f ? View.INVISIBLE : View.VISIBLE);
     }
 
     /**

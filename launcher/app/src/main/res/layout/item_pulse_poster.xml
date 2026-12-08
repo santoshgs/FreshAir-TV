@@ -44,6 +44,17 @@
                 android:fontFamily="@string/font_medium"
                 android:visibility="gone" />
 
+            <LinearLayout
+                android:id="@+id/pulseProviderLogos"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_margin="6dp"
+                android:padding="4dp"
+                android:background="#CC000000"
+                android:orientation="horizontal"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/pulseProviderBadge"
                 android:layout_width="wrap_content"

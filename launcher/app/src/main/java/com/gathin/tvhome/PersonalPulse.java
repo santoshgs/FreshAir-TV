@@ -86,11 +86,13 @@ final class PersonalPulse {
         final boolean onWatchlist;
         final boolean trendingOverlap;
         final Map<String, List<String>> providers;
+        final Map<String, List<String>> rentProviders;
         final List<CastMember> cast;
 
         MovieItem(int id, String title, String year, double rating, String runtime, String genres,
                   String overview, String posterUrl, String backdropUrl, boolean onWatchlist,
-                  boolean trendingOverlap, Map<String, List<String>> providers, List<CastMember> cast) {
+                  boolean trendingOverlap, Map<String, List<String>> providers,
+                  Map<String, List<String>> rentProviders, List<CastMember> cast) {
             this.id = id;
             this.title = title;
             this.year = year;
@@ -103,11 +105,18 @@ final class PersonalPulse {
             this.onWatchlist = onWatchlist;
             this.trendingOverlap = trendingOverlap;
             this.providers = providers;
+            this.rentProviders = rentProviders;
             this.cast = cast;
         }
 
         String providersFor(String region) {
             List<String> list = providers.get(region);
+            if (list == null || list.isEmpty()) return "";
+            return String.join(" \u00B7 ", list);
+        }
+
+        String rentProvidersFor(String region) {
+            List<String> list = rentProviders.get(region);
             if (list == null || list.isEmpty()) return "";
             return String.join(" \u00B7 ", list);
         }
@@ -275,25 +284,8 @@ final class PersonalPulse {
                 for (int i = 0; i < mArr.length(); i++) {
                     JSONObject o = mArr.optJSONObject(i);
                     if (o == null) continue;
-                    Map<String, List<String>> prov = new HashMap<>();
-                    JSONObject pObj = o.optJSONObject("providers");
-                    if (pObj != null) {
-                        JSONArray keys = pObj.names();
-                        if (keys != null) {
-                            for (int k = 0; k < keys.length(); k++) {
-                                String reg = keys.optString(k);
-                                JSONArray pList = pObj.optJSONArray(reg);
-                                if (pList != null) {
-                                    List<String> names = new ArrayList<>();
-                                    for (int j = 0; j < pList.length(); j++) {
-                                        String n = pList.optString(j);
-                                        if (!n.isEmpty()) names.add(n);
-                                    }
-                                    if (!names.isEmpty()) prov.put(reg, names);
-                                }
-                            }
-                        }
-                    }
+                    Map<String, List<String>> prov = parseRegionMap(o.optJSONObject("providers"));
+                    Map<String, List<String>> rentProv = parseRegionMap(o.optJSONObject("rentProviders"));
                     List<CastMember> cast = new ArrayList<>();
                     JSONArray cArr = o.optJSONArray("cast");
                     if (cArr != null) {
@@ -319,6 +311,7 @@ final class PersonalPulse {
                             o.optBoolean("onWatchlist", false),
                             o.optBoolean("trendingOverlap", false),
                             prov,
+                            rentProv,
                             cast));
                 }
             }
@@ -358,6 +351,25 @@ final class PersonalPulse {
             Log.w(TAG, "JSON parse error", e);
             return null;
         }
+    }
+
+    private static Map<String, List<String>> parseRegionMap(JSONObject obj) {
+        Map<String, List<String>> out = new HashMap<>();
+        if (obj == null) return out;
+        JSONArray keys = obj.names();
+        if (keys == null) return out;
+        for (int k = 0; k < keys.length(); k++) {
+            String reg = keys.optString(k);
+            JSONArray pList = obj.optJSONArray(reg);
+            if (pList == null) continue;
+            List<String> names = new ArrayList<>();
+            for (int j = 0; j < pList.length(); j++) {
+                String n = pList.optString(j);
+                if (!n.isEmpty()) names.add(n);
+            }
+            if (!names.isEmpty()) out.put(reg, names);
+        }
+        return out;
     }
 
     static void loadImage(Context ctx, String url, ImageView target) {

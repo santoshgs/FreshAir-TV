@@ -225,8 +225,9 @@ def fetch_details(token: str, media_type: str, tmdb_id: int) -> tuple[str, str, 
     return runtime_str, genres_str, cast_list
 
 
-def fetch_providers(token: str, media_type: str, tmdb_id: int, regions: list[str]) -> dict[str, list[str]]:
-    out: dict[str, list[str]] = {}
+def fetch_providers(token: str, media_type: str, tmdb_id: int, regions: list[str]) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    stream_out: dict[str, list[str]] = {}
+    rent_out: dict[str, list[str]] = {}
     try:
         res = tmdb_get(f"/3/{media_type}/{tmdb_id}/watch/providers", token)
         results = res.get("results") or {}
@@ -239,10 +240,19 @@ def fetch_providers(token: str, media_type: str, tmdb_id: int, regions: list[str
                     if pname and pname not in names:
                         names.append(pname)
             if names:
-                out[region] = names[:3]
+                stream_out[region] = names[:3]
+            else:
+                rnames: list[str] = []
+                for bucket in ("rent", "buy"):
+                    for p in rdata.get(bucket) or []:
+                        pname = (p.get("provider_name") or "").strip()
+                        if pname and pname not in rnames:
+                            rnames.append(pname)
+                if rnames:
+                    rent_out[region] = rnames[:3]
     except Exception:
         pass
-    return out
+    return stream_out, rent_out
 
 
 def fetch_movies(token: str, list_id: str, regions: list[str], fallback_watchlist: list[dict] | None = None) -> tuple[list[dict], dict]:
@@ -301,6 +311,7 @@ def fetch_movies(token: str, list_id: str, regions: list[str], fallback_watchlis
             overview = overview[:257].rstrip() + "..."
         key = (mtype, int(mid))
         runtime_str, genres_str, cast_list = fetch_details(token, mtype, int(mid))
+        stream_prov, rent_prov = fetch_providers(token, mtype, int(mid), regions)
         return {
             "id": int(mid),
             "mediaType": mtype,
@@ -314,7 +325,8 @@ def fetch_movies(token: str, list_id: str, regions: list[str], fallback_watchlis
             "backdrop": f"https://image.tmdb.org/t/p/w780{backdrop}" if backdrop else "",
             "onWatchlist": from_watchlist or (key in watchlist_keys),
             "trendingOverlap": key in (trending_keys & watchlist_keys),
-            "providers": fetch_providers(token, mtype, int(mid), regions),
+            "providers": stream_prov,
+            "rentProviders": rent_prov,
             "cast": cast_list,
         }
 

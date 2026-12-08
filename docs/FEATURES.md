@@ -66,3 +66,14 @@
   - **Redirect mode** (`stock_home_redirect = com.google.android.apps.tv.launcherx`, `restore_key_services = true`) preserves built-in Chromecast phone casting.
   - **Remote button remapping** (`app_keys`): YouTube button (`190`) → SmartTube (`app.smarttube.fdroid`), Netflix button (`191`) → Netflix (`com.netflix.ninja`).
   - **AdGuard Private DNS**: `dns.adguard-dns.com` (`private_dns_mode = hostname`).
+
+---
+
+## 7. Page 2: Personal Pulse & Watchlist
+- **Files**: [`PulseActivity.java`](../launcher/app/src/main/java/com/gathin/tvhome/PulseActivity.java), [`PersonalPulse.java`](../launcher/app/src/main/java/com/gathin/tvhome/PersonalPulse.java), [`activity_pulse.xml`](../launcher/app/src/main/res/layout/activity_pulse.xml), [`dialog_pulse_movie.xml`](../launcher/app/src/main/res/layout/dialog_pulse_movie.xml), [`item_pulse_poster.xml`](../launcher/app/src/main/res/layout/item_pulse_poster.xml), [`TopFade.java`](../launcher/app/src/main/java/com/gathin/tvhome/TopFade.java), [`tools/sync_personal_feed.py`](../tools/sync_personal_feed.py), [`.github/workflows/update-personal-feed.yml`](../.github/workflows/update-personal-feed.yml)
+- **Features**:
+  - **Zero impact on Home**: Never runs network requests or background timers on `MainActivity`; `personal-feed.json` is fetched lazily with a 30-minute session/SharedPreferences cache only when **Pulse** is opened.
+  - **2:3 Portrait Watchlist & Trending Shelf**: Combines your IMDb watchlist (`docs/data/imdb-watchlist.csv`) and TMDB daily trending movies, showing watchlist/trending badges and region-aware streaming provider pills.
+  - **SofaDrop-Style Movie Detail Modal**: Frosted-glass `820dp` modal with `w780` backdrop artwork, `2:3` poster, rating, year, runtime, genres, streaming / rent-buy status for the active region, 4-line overview, circular cast avatars + names, and **Watch trailer** in SmartTube.
+  - **Dynamic Per-App Shelves**: Uses `ContinueWatching.loadAppRecommendationShelves()` to group installed apps' `PreviewPrograms` into separate rows automatically as apps are installed or removed.
+  - **Modular Toggles & Region Picker**: Configurable in **Launcher settings** (`PulseActivity` enable/disable, streaming region `CA`/`US`/`GB`/`IN`/`AU`/`DE`/`FR`/`JP`, and individual toggles for Movies, App Recommendations, YouTube, and Memes).

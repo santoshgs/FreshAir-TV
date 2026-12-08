@@ -273,8 +273,18 @@ public final class PulseActivity extends Activity {
 
         TextView provView = view.findViewById(R.id.movieDetailProviders);
         String prov = m.providersFor(region);
+        String rentProv = m.rentProvidersFor(region);
         if (!prov.isEmpty()) {
             provView.setText("Streaming (" + region + "): " + prov);
+            provView.setTextColor(0xFFFFFFFF);
+            provView.setVisibility(View.VISIBLE);
+        } else if (!rentProv.isEmpty()) {
+            provView.setText("Rent / Buy (" + region + "): " + rentProv);
+            provView.setTextColor(0xD9FFFFFF);
+            provView.setVisibility(View.VISIBLE);
+        } else {
+            provView.setText("Not streaming in " + region);
+            provView.setTextColor(0x99FFFFFF);
             provView.setVisibility(View.VISIBLE);
         }
 

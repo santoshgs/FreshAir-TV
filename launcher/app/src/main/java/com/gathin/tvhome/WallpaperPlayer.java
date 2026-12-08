@@ -61,6 +61,7 @@ final class WallpaperPlayer {
     private FrameLayout heroCard;
     private TextView heroArrowLeft;
     private TextView heroArrowRight;
+    private boolean lastHeroArrowRight = true;
     private int heroSeq;
     private final Matrix heroMatrix = new Matrix();
     private int lastVw, lastVh, lastBw, lastBh;
@@ -185,22 +186,13 @@ final class WallpaperPlayer {
             heroCard.addView(bottomScrim, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Math.round(196 * dp), Gravity.BOTTOM));
 
-            View border = new View(context);
-            GradientDrawable borderBg = new GradientDrawable();
-            borderBg.setColor(0x00000000);
-            final int focusStroke = Math.max(2, Math.round(3f * dp));
-            borderBg.setStroke(0, 0x00000000);
-            border.setBackground(borderBg);
-            heroCard.addView(border, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
             heroArrowLeft = makeHeroArrow(context, "\u2039");
             heroArrowRight = makeHeroArrow(context, "\u203A");
             FrameLayout.LayoutParams leftLp = new FrameLayout.LayoutParams(
-                    Math.round(34 * dp), Math.round(34 * dp), Gravity.LEFT | Gravity.CENTER_VERTICAL);
+                    Math.round(36 * dp), Math.round(36 * dp), Gravity.LEFT | Gravity.CENTER_VERTICAL);
             leftLp.leftMargin = Math.round(16 * dp);
             FrameLayout.LayoutParams rightLp = new FrameLayout.LayoutParams(
-                    Math.round(34 * dp), Math.round(34 * dp), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+                    Math.round(36 * dp), Math.round(36 * dp), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
             rightLp.rightMargin = Math.round(16 * dp);
             heroCard.addView(heroArrowLeft, leftLp);
             heroCard.addView(heroArrowRight, rightLp);
@@ -208,12 +200,10 @@ final class WallpaperPlayer {
             heroCard.setFocusable(true);
             heroCard.setClickable(true);
             heroCard.setOnFocusChangeListener((v, focused) -> {
-                borderBg.setStroke(focused ? focusStroke : 0, focused ? 0xCCFFFFFF : 0x00000000);
-                float arrowAlpha = focused ? 1f : 0.55f;
-                if (heroArrowLeft != null) heroArrowLeft.setAlpha(arrowAlpha);
-                if (heroArrowRight != null) heroArrowRight.setAlpha(arrowAlpha);
+                updateHeroArrowHighlight(focused);
                 if (focused && heroListener != null) heroListener.onHeroFocused();
             });
+            updateHeroArrowHighlight(false);
             heroCard.setOnClickListener(v -> {
                 if (heroListener != null) heroListener.onHeroClicked(actions.get(displayed));
             });
@@ -267,10 +257,38 @@ final class WallpaperPlayer {
         int vis = pluginHeroMode && files.size() > 1 ? View.VISIBLE : View.INVISIBLE;
         if (heroArrowLeft != null) heroArrowLeft.setVisibility(vis);
         if (heroArrowRight != null) heroArrowRight.setVisibility(vis);
+        updateHeroArrowHighlight(heroCard != null && heroCard.isFocused());
+    }
+
+    private void updateHeroArrowHighlight(boolean focused) {
+        styleHeroArrow(heroArrowLeft, focused && !lastHeroArrowRight, focused);
+        styleHeroArrow(heroArrowRight, focused && lastHeroArrowRight, focused);
+    }
+
+    private void styleHeroArrow(TextView arrow, boolean active, boolean heroFocused) {
+        if (arrow == null || !(arrow.getBackground() instanceof GradientDrawable)) return;
+        GradientDrawable bg = (GradientDrawable) arrow.getBackground();
+        if (active) {
+            bg.setColor(0x4DFFFFFF);
+            bg.setStroke(Math.max(2, Math.round(2.5f * dp)), 0xFFFFFFFF);
+            arrow.setTextColor(0xFFFFFFFF);
+            arrow.setAlpha(1f);
+            arrow.setScaleX(1.15f);
+            arrow.setScaleY(1.15f);
+        } else {
+            bg.setColor(0xB3141820);
+            bg.setStroke(Math.max(1, Math.round(dp)), heroFocused ? 0x4DFFFFFF : 0x26FFFFFF);
+            arrow.setTextColor(0xE6FFFFFF);
+            arrow.setAlpha(heroFocused ? 0.72f : 0.50f);
+            arrow.setScaleX(1f);
+            arrow.setScaleY(1f);
+        }
     }
 
     private void stepHero(int delta) {
         if (closed || files.size() <= 1) return;
+        lastHeroArrowRight = delta > 0;
+        updateHeroArrowHighlight(heroCard != null && heroCard.isFocused());
         int cur = 0;
         for (int i = 0; i < files.size(); i++) {
             if (files.get(i).getName().equals(displayed)) {

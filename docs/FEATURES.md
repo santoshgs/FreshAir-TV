@@ -5,17 +5,16 @@
 
 ---
 
-## 1. Scrollable & Clickable SofaDrop Hero Card
+## 1. Full-Screen Scrollable & Clickable SofaDrop Hero
 - **Files**: [`ProjectivyWallpapers.java`](../launcher/app/src/main/java/com/gathin/tvhome/ProjectivyWallpapers.java), [`WallpaperPlayer.java`](../launcher/app/src/main/java/com/gathin/tvhome/WallpaperPlayer.java), [`LauncherSettingsActivity.java`](../launcher/app/src/main/java/com/gathin/tvhome/LauncherSettingsActivity.java), [`MainActivity.java`](../launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java)
 - **How it works**:
   - Discovers Projectivy-compatible wallpaper providers (`tv.projectivy.plugin.WALLPAPER_PROVIDER`, e.g., **SofaDrop**) and binds via `IWallpaperProviderService` AIDL.
   - Caches up to `12` images (`wp_00_*.jpg`–`wp_11_*.jpg`) locally alongside `captions.txt` and `actions.txt` (via a dedicated `readActions()` reader that preserves full intent/deep-link URIs).
-  - Renders inside a framed `298dp` rounded hero card cleanly below the clock/date/pills (`72dp` top margin) with a top-biased `Matrix` crop (`applyHeroMatrix()`) so TMDB titles, ratings, synopses, and artwork never clip or overlap the top bar.
+  - Renders **full-screen (`MATCH_PARENT × MATCH_PARENT`)** behind the top bar and 7-column dock with top and bottom legibility scrims (`setHeroScroll()` fades it out completely when scrolling down to **Continue watching** or the app grid so background text never collides with row titles).
   - **D-pad navigation**:
-    - **Up** from the dock (or **Down** from the top-bar buttons) focuses the hero card with a crisp white rim.
-    - **Left / Right** cycles smoothly through cached SofaDrop titles on a background `decoder` thread (with sequence cancellation for rapid taps) and shows `‹` / `›` edge indicators.
+    - **Up** from the dock focuses the SofaDrop hero and highlights the active `‹` / `›` arrow (`›` by default, or `‹` if you last browsed left) instead of drawing a full-screen border.
+    - **Left / Right** cycles smoothly through cached SofaDrop titles on a background `decoder` thread (with sequence cancellation for rapid taps).
     - **OK** launches the title's `actionUri` (opening trailers directly in **SmartTube**).
-    - Scrolling down into **Continue watching** or the app grid translates and fades the card smoothly off-screen.
 
 ---
 
@@ -73,7 +72,7 @@
 - **Files**: [`PulseActivity.java`](../launcher/app/src/main/java/com/gathin/tvhome/PulseActivity.java), [`PersonalPulse.java`](../launcher/app/src/main/java/com/gathin/tvhome/PersonalPulse.java), [`activity_pulse.xml`](../launcher/app/src/main/res/layout/activity_pulse.xml), [`dialog_pulse_movie.xml`](../launcher/app/src/main/res/layout/dialog_pulse_movie.xml), [`item_pulse_poster.xml`](../launcher/app/src/main/res/layout/item_pulse_poster.xml), [`TopFade.java`](../launcher/app/src/main/java/com/gathin/tvhome/TopFade.java), [`tools/sync_personal_feed.py`](../tools/sync_personal_feed.py), [`.github/workflows/update-personal-feed.yml`](../.github/workflows/update-personal-feed.yml)
 - **Features**:
   - **Zero impact on Home**: Never runs network requests or background timers on `MainActivity`; `personal-feed.json` is fetched lazily with a 30-minute session/SharedPreferences cache only when **Pulse** is opened.
-  - **2:3 Portrait Watchlist & Trending Shelf**: Combines your IMDb watchlist (`docs/data/imdb-watchlist.csv`) and TMDB daily trending movies, showing watchlist/trending badges and region-aware streaming provider pills.
+  - **2:3 Portrait Watchlist & Trending Shelf**: Combines your IMDb watchlist (`docs/data/imdb-watchlist.csv`) and TMDB daily trending movies, showing watchlist/trending badges and region-aware streaming service logo icons (`providerLogos` / `rentProviderLogos`).
   - **SofaDrop-Style Movie Detail Modal**: Frosted-glass `820dp` modal with `w780` backdrop artwork, `2:3` poster, rating, year, runtime, genres, streaming / rent-buy status for the active region, 4-line overview, circular cast avatars + names, and **Watch trailer** in SmartTube.
   - **Dynamic Per-App Shelves**: Uses `ContinueWatching.loadAppRecommendationShelves()` to group installed apps' `PreviewPrograms` into separate rows automatically as apps are installed or removed.
   - **Modular Toggles & Region Picker**: Configurable in **Launcher settings** (`PulseActivity` enable/disable, streaming region `CA`/`US`/`GB`/`IN`/`AU`/`DE`/`FR`/`JP`, and individual toggles for Movies, App Recommendations, YouTube, and Memes).

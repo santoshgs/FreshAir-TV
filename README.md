@@ -18,9 +18,9 @@ A fast, clutter-free Android TV / Google TV home experience built on [CleanYourT
 
 - **Zero ads & telemetry cleanup (non-destructive)**: Uses `pm disable-user --user 0` (never `pm uninstall`) to silence Google TV telemetry, feedback, and Privacy Sandbox services while keeping Google Assistant, Cast receiver, and Google Photos Ambient screensaver intact.
 - **AdGuard Private DNS**: System-wide tracker blocking via `dns.adguard-dns.com`.
-- **Scrollable & Clickable SofaDrop Hero Card**: Binds to Projectivy `WALLPAPER_PROVIDER` plugins (such as **SofaDrop**) via AIDL, renders a framed hero card below the top bar with `‹` / `›` D-pad browsing, scrolls/fades out cleanly when moving down, and launches trailers directly in **SmartTube**.
+- **Full-Screen Scrollable & Clickable SofaDrop Hero**: Binds to Projectivy `WALLPAPER_PROVIDER` plugins (such as **SofaDrop**) via AIDL, renders full-screen behind the top bar and dock with legibility scrims, highlights the active `‹` / `›` arrow (`›` by default, or `‹` when browsing left) when focused, fades out cleanly when scrolling down to **Continue watching**, and launches trailers directly in **SmartTube**.
 - **Lazy-Loaded Page 2 (`Personal Pulse & Watchlist`)**: Accessed from the top-left **Pulse** pill (only fetches when opened; zero background polling on the family Home screen):
-  - **2:3 Portrait Watchlist & Trending Row**: Syncs your IMDb watchlist export (`tools/sync_personal_feed.py`) + TMDB trending movies with watchlist/trending badges and region-aware streaming provider pills (`CA`, `US`, `GB`, `IN`, `AU`, `DE`, `FR`, `JP`).
+  - **2:3 Portrait Watchlist & Trending Row**: Syncs your IMDb watchlist export (`tools/sync_personal_feed.py`) + TMDB trending movies with watchlist/trending badges and region-aware streaming service icons (`CA`, `US`, `GB`, `IN`, `AU`, `DE`, `FR`, `JP`).
   - **SofaDrop-Style Movie Detail Modal**: Clicking any poster opens a frosted-glass backdrop card with `2:3` poster, rating, year, runtime, genres, streaming or rent/buy providers for your region, 4-line synopsis, circular cast photos + names, and **Watch trailer** in SmartTube.
   - **Dynamic Per-App Recommendation Shelves**: Automatically discovers installed apps publishing Android TV `PreviewPrograms` (e.g., Apple TV, Prime Video, Tubi, Pluto TV, Plex) and gives each app its own row.
   - **YouTube Subscriptions & Reddit Memes**: Optional modular shelves (configurable in **Launcher settings → Personal Pulse**) with SmartTube playback and fullscreen meme lightbox.
@@ -30,6 +30,10 @@ A fast, clutter-free Android TV / Google TV home experience built on [CleanYourT
 - **Bottom App Library**: Horizontal app drawer at the bottom of Home with `‹` / `›` scroll arrows, **OK** to launch any app (even those hidden from Home), and **Hold OK** for options.
 - **Remote Button Remapping**: YouTube button (`190`) → **SmartTube**, Netflix button (`191`) → **Netflix**.
 - **Community App Pairing (HackerTube → SmartTube)**: Pairs seamlessly with customized community apps like **HackerTube** (*Fresh HN* with `Newest`, `Top (7d)`, and `Top (30d)` filters handing playback off to **SmartTube**).
+
+| Personal Pulse & Watchlist (Page 2) | SofaDrop-Style Movie Modal |
+|---|---|
+| ![Personal Pulse & Watchlist page](docs/images/pulse-page.png) | ![Movie detail modal with streaming providers and cast](docs/images/pulse-modal.png) |
 
 | Continue Watching | App Library | HackerTube (Fresh HN) |
 |---|---|---|

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="132dp"
+    android:layout_height="242dp"
+    android:layout_marginEnd="14dp"
+    android:orientation="vertical"
+    android:clipChildren="false"
+    android:clipToPadding="false">
+
+    <FrameLayout
+        android:id="@+id/pulseCard"
+        android:layout_width="132dp"
+        android:layout_height="198dp"
+        android:background="@drawable/continue_card_bg"
+        android:padding="2dp"
+        android:focusable="true"
+        android:clickable="true">
+
+        <FrameLayout
+            android:id="@+id/pulseMediaClip"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <ImageView
+                android:id="@+id/pulseImage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop"
+                android:contentDescription="@null" />
+
+            <TextView
+                android:id="@+id/pulseBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|start"
+                android:layout_margin="6dp"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:background="#CC000000"
+                android:textColor="#FFFFFFFF"
+                android:textSize="10sp"
+                android:fontFamily="@string/font_medium"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/pulseProviderBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_margin="6dp"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:background="#CC000000"
+                android:textColor="#FFFFFFFF"
+                android:textSize="10sp"
+                android:fontFamily="@string/font_medium"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:maxWidth="116dp"
+                android:visibility="gone" />
+        </FrameLayout>
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/pulseCardTitle"
+        android:layout_width="132dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textColor="#F2FFFFFF"
+        android:textSize="13sp"
+        android:fontFamily="@string/font_medium" />
+
+    <TextView
+        android:id="@+id/pulseCardSubtitle"
+        android:layout_width="132dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="1dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textColor="#99FFFFFF"
+        android:textSize="11sp"
+        android:fontFamily="@string/font_regular" />
+</LinearLayout>

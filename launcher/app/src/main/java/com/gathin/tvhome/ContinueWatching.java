@@ -141,6 +141,20 @@ final class ContinueWatching {
         return out;
     }
 
+    /** Returns recommended & watchlisted PreviewPrograms from installed apps (for Page 2). */
+    static List<Item> loadAppRecommendations(Context context, int limit) {
+        if (!hasPermission(context)) return Collections.emptyList();
+        ContentResolver cr = context.getContentResolver();
+        PackageManager pm = context.getPackageManager();
+        Map<String, String> appLabels = new HashMap<>();
+        Set<String> seenIntents = new HashSet<>();
+        List<Item> continueChannels = new ArrayList<>();
+        List<Item> recs = new ArrayList<>();
+        readPreviewChannels(cr, pm, appLabels, seenIntents, continueChannels, recs);
+        if (recs.isEmpty()) recs.addAll(continueChannels);
+        return recs.size() > limit ? new ArrayList<>(recs.subList(0, limit)) : recs;
+    }
+
     private static Item readWatchNextRow(Cursor c, PackageManager pm, Map<String, String> appLabels) {
         String title = str(c, 2);
         String intentUri = str(c, 8);

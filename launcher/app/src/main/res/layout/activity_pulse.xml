@@ -7,7 +7,7 @@
     android:paddingStart="36dp"
     android:paddingEnd="36dp"
     android:paddingTop="14dp"
-    android:paddingBottom="16dp"
+    android:paddingBottom="12dp"
     android:clipChildren="false"
     android:clipToPadding="false">
 
@@ -31,7 +31,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/pulse_title"
                 android:textColor="#FFFFFFFF"
-                android:textSize="28sp"
+                android:textSize="26sp"
                 android:fontFamily="@string/font_light"
                 android:letterSpacing="-0.01"
                 android:includeFontPadding="false"
@@ -41,8 +41,8 @@
                 android:id="@+id/pulseGlance"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textColor="#B3FFFFFF"
+                android:layout_marginTop="3dp"
+                android:textColor="#99FFFFFF"
                 android:textSize="13sp"
                 android:fontFamily="@string/font_regular"
                 android:singleLine="true"
@@ -62,20 +62,22 @@
 
             <TextView
                 android:id="@+id/btnPulseRefresh"
-                style="@style/TopButton"
-                android:text="@string/pulse_refresh"
+                style="@style/TopButtonIcon"
+                android:contentDescription="@string/pulse_refresh"
+                android:drawableStart="@drawable/ic_refresh"
                 android:nextFocusDown="@+id/pulseShelves" />
 
             <TextView
                 android:id="@+id/btnPulseBack"
-                style="@style/TopButton"
-                android:text="@string/pulse_back"
+                style="@style/TopButtonIcon"
+                android:contentDescription="@string/pulse_back"
+                android:drawableStart="@drawable/ic_home"
                 android:nextFocusDown="@+id/pulseShelves" />
 
             <TextClock
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
+                android:layout_marginStart="14dp"
                 android:format12Hour="h:mm a"
                 android:format24Hour="HH:mm"
                 android:textColor="#CCFFFFFF"
@@ -84,11 +86,23 @@
         </LinearLayout>
     </RelativeLayout>
 
+    <TextView
+        android:id="@+id/pulsePreview"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:textColor="#CCFFFFFF"
+        android:textSize="13sp"
+        android:fontFamily="@string/font_regular"
+        android:visibility="gone" />
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:clipChildren="false"
         android:clipToPadding="false">
 

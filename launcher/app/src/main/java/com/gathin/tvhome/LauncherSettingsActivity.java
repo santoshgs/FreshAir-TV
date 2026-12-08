@@ -45,10 +45,9 @@ public final class LauncherSettingsActivity extends Activity {
     private TextView pulseScreenChoice;
     private TextView pulseRegionChoice;
     private TextView pulseMoviesChoice;
+    private TextView pulseAppRecsChoice;
     private TextView pulseYoutubeChoice;
     private TextView pulseMemesChoice;
-    private TextView pulseMarketsChoice;
-    private TextView pulseNewsChoice;
     private int columns;
     private int rowsBelowDock;
     private int dockOpacity;
@@ -191,6 +190,11 @@ public final class LauncherSettingsActivity extends Activity {
             PersonalPulse.setShowMovies(this, !PersonalPulse.showMovies(this));
             refresh();
         });
+        pulseAppRecsChoice = findViewById(R.id.pulseAppRecsChoice);
+        pulseAppRecsChoice.setOnClickListener(v -> {
+            PersonalPulse.setShowAppRecs(this, !PersonalPulse.showAppRecs(this));
+            refresh();
+        });
         pulseYoutubeChoice = findViewById(R.id.pulseYoutubeChoice);
         pulseYoutubeChoice.setOnClickListener(v -> {
             PersonalPulse.setShowYoutube(this, !PersonalPulse.showYoutube(this));
@@ -199,16 +203,6 @@ public final class LauncherSettingsActivity extends Activity {
         pulseMemesChoice = findViewById(R.id.pulseMemesChoice);
         pulseMemesChoice.setOnClickListener(v -> {
             PersonalPulse.setShowMemes(this, !PersonalPulse.showMemes(this));
-            refresh();
-        });
-        pulseMarketsChoice = findViewById(R.id.pulseMarketsChoice);
-        pulseMarketsChoice.setOnClickListener(v -> {
-            PersonalPulse.setShowMarkets(this, !PersonalPulse.showMarkets(this));
-            refresh();
-        });
-        pulseNewsChoice = findViewById(R.id.pulseNewsChoice);
-        pulseNewsChoice.setOnClickListener(v -> {
-            PersonalPulse.setShowNews(this, !PersonalPulse.showNews(this));
             refresh();
         });
         followThemeChoice = findViewById(R.id.followThemeChoice);
@@ -426,16 +420,14 @@ public final class LauncherSettingsActivity extends Activity {
         pulseRegionChoice.setText(getString(R.string.pulse_region_label, PersonalPulse.region(this)));
         pulseMoviesChoice.setText(getString(R.string.pulse_mod_movies,
                 getString(PersonalPulse.showMovies(this) ? R.string.state_on : R.string.state_off)));
+        pulseAppRecsChoice.setText(getString(R.string.pulse_mod_app_recs,
+                getString(PersonalPulse.showAppRecs(this) ? R.string.state_on : R.string.state_off)));
         pulseYoutubeChoice.setText(getString(R.string.pulse_mod_youtube,
                 getString(PersonalPulse.showYoutube(this) ? R.string.state_on : R.string.state_off)));
         pulseMemesChoice.setText(getString(R.string.pulse_mod_memes,
                 getString(PersonalPulse.showMemes(this) ? R.string.state_on : R.string.state_off)));
-        pulseMarketsChoice.setText(getString(R.string.pulse_mod_markets,
-                getString(PersonalPulse.showMarkets(this) ? R.string.state_on : R.string.state_off)));
-        pulseNewsChoice.setText(getString(R.string.pulse_mod_news,
-                getString(PersonalPulse.showNews(this) ? R.string.state_on : R.string.state_off)));
-        for (TextView row : new TextView[]{pulseRegionChoice, pulseMoviesChoice, pulseYoutubeChoice,
-                pulseMemesChoice, pulseMarketsChoice, pulseNewsChoice}) {
+        for (TextView row : new TextView[]{pulseRegionChoice, pulseMoviesChoice, pulseAppRecsChoice,
+                pulseYoutubeChoice, pulseMemesChoice}) {
             row.setEnabled(pulseOn);
             row.setAlpha(pulseOn ? 1f : 0.45f);
         }

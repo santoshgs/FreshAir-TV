@@ -167,10 +167,9 @@
     <string name="pulse_screen_label">Personal Pulse screen: %1$s</string>
     <string name="pulse_region_label">Watch region: %1$s</string>
     <string name="pulse_mod_movies">Module: TMDB Watchlist &amp; Trending: %1$s</string>
+    <string name="pulse_mod_app_recs">Module: Installed App Recommendations: %1$s</string>
     <string name="pulse_mod_youtube">Module: YouTube Queue / Picks: %1$s</string>
     <string name="pulse_mod_memes">Module: Memes / Culture: %1$s</string>
-    <string name="pulse_mod_markets">Module: Markets: %1$s</string>
-    <string name="pulse_mod_news">Module: News: %1$s</string>
     <string name="continue_watching_setting">Continue watching on Home: %1$s</string>
     <string name="dock_title_setting">Dock title: %1$s</string>
     <string name="state_on">On</string>
@@ -179,9 +178,9 @@
     <string name="pulse_back">Home</string>
     <string name="pulse_loading">Loading Personal Pulse…</string>
     <string name="pulse_empty">No feed items yet. Run the GitHub Action or tap Refresh.</string>
-    <string name="pulse_movies_title">Blended Movie Shelf (Watchlist + Trending · %1$s)</string>
+    <string name="pulse_movies_title">Watchlist &amp; Trending (%1$s)</string>
+    <string name="pulse_app_recs_title">From Your Apps (Recommended &amp; Watchlist)</string>
     <string name="pulse_youtube_title">YouTube Queue / Picks (SmartTube)</string>
-    <string name="pulse_news_title">Top News</string>
     <string name="pulse_memes_title">Memes / Culture</string>
     <string name="pulse_watch_trailer">Watch trailer</string>
     <string name="pulse_on_watchlist">On Watchlist</string>

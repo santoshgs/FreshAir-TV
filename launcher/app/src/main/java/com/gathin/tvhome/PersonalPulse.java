@@ -44,10 +44,9 @@ final class PersonalPulse {
     static final String KEY_PULSE_ENABLED = "pulse_enabled";
     static final String KEY_PULSE_REGION = "pulse_region";
     static final String KEY_MOD_MOVIES = "pulse_mod_movies";
+    static final String KEY_MOD_APP_RECS = "pulse_mod_app_recs";
     static final String KEY_MOD_YOUTUBE = "pulse_mod_youtube";
     static final String KEY_MOD_MEMES = "pulse_mod_memes";
-    static final String KEY_MOD_MARKETS = "pulse_mod_markets";
-    static final String KEY_MOD_NEWS = "pulse_mod_news";
     static final String KEY_CONTINUE_WATCHING = "show_continue_watching";
     static final String KEY_DOCK_TITLE = "dock_title";
 
@@ -131,32 +130,6 @@ final class PersonalPulse {
         }
     }
 
-    static final class MarketItem {
-        final String label;
-        final double price;
-        final double changePct;
-
-        MarketItem(String label, double price, double changePct) {
-            this.label = label;
-            this.price = price;
-            this.changePct = changePct;
-        }
-    }
-
-    static final class NewsItem {
-        final String title;
-        final String source;
-        final String published;
-        final String url;
-
-        NewsItem(String title, String source, String published, String url) {
-            this.title = title;
-            this.source = source;
-            this.published = published;
-            this.url = url;
-        }
-    }
-
     static final class Feed {
         final String updatedAt;
         final int watchlistCount;
@@ -164,20 +137,15 @@ final class PersonalPulse {
         final List<MovieItem> movies;
         final List<YoutubeItem> youtube;
         final List<MemeItem> memes;
-        final List<MarketItem> markets;
-        final List<NewsItem> news;
 
         Feed(String updatedAt, int watchlistCount, int trendingOverlapCount,
-             List<MovieItem> movies, List<YoutubeItem> youtube, List<MemeItem> memes,
-             List<MarketItem> markets, List<NewsItem> news) {
+             List<MovieItem> movies, List<YoutubeItem> youtube, List<MemeItem> memes) {
             this.updatedAt = updatedAt;
             this.watchlistCount = watchlistCount;
             this.trendingOverlapCount = trendingOverlapCount;
             this.movies = movies;
             this.youtube = youtube;
             this.memes = memes;
-            this.markets = markets;
-            this.news = news;
         }
     }
 
@@ -214,17 +182,14 @@ final class PersonalPulse {
     static boolean showMovies(Context ctx) { return prefs(ctx).getBoolean(KEY_MOD_MOVIES, true); }
     static void setShowMovies(Context ctx, boolean on) { prefs(ctx).edit().putBoolean(KEY_MOD_MOVIES, on).apply(); }
 
+    static boolean showAppRecs(Context ctx) { return prefs(ctx).getBoolean(KEY_MOD_APP_RECS, true); }
+    static void setShowAppRecs(Context ctx, boolean on) { prefs(ctx).edit().putBoolean(KEY_MOD_APP_RECS, on).apply(); }
+
     static boolean showYoutube(Context ctx) { return prefs(ctx).getBoolean(KEY_MOD_YOUTUBE, true); }
     static void setShowYoutube(Context ctx, boolean on) { prefs(ctx).edit().putBoolean(KEY_MOD_YOUTUBE, on).apply(); }
 
     static boolean showMemes(Context ctx) { return prefs(ctx).getBoolean(KEY_MOD_MEMES, true); }
     static void setShowMemes(Context ctx, boolean on) { prefs(ctx).edit().putBoolean(KEY_MOD_MEMES, on).apply(); }
-
-    static boolean showMarkets(Context ctx) { return prefs(ctx).getBoolean(KEY_MOD_MARKETS, true); }
-    static void setShowMarkets(Context ctx, boolean on) { prefs(ctx).edit().putBoolean(KEY_MOD_MARKETS, on).apply(); }
-
-    static boolean showNews(Context ctx) { return prefs(ctx).getBoolean(KEY_MOD_NEWS, true); }
-    static void setShowNews(Context ctx, boolean on) { prefs(ctx).edit().putBoolean(KEY_MOD_NEWS, on).apply(); }
 
     static boolean showContinueWatching(Context ctx) {
         return prefs(ctx).getBoolean(KEY_CONTINUE_WATCHING,
@@ -357,34 +322,7 @@ final class PersonalPulse {
                 }
             }
 
-            List<MarketItem> markets = new ArrayList<>();
-            JSONArray mkArr = root.optJSONArray("markets");
-            if (mkArr != null) {
-                for (int i = 0; i < mkArr.length(); i++) {
-                    JSONObject o = mkArr.optJSONObject(i);
-                    if (o == null) continue;
-                    markets.add(new MarketItem(
-                            o.optString("label", ""),
-                            o.optDouble("price", 0.0),
-                            o.optDouble("changePct", 0.0)));
-                }
-            }
-
-            List<NewsItem> news = new ArrayList<>();
-            JSONArray nArr = root.optJSONArray("news");
-            if (nArr != null) {
-                for (int i = 0; i < nArr.length(); i++) {
-                    JSONObject o = nArr.optJSONObject(i);
-                    if (o == null) continue;
-                    news.add(new NewsItem(
-                            o.optString("title", ""),
-                            o.optString("source", ""),
-                            o.optString("published", ""),
-                            o.optString("url", "")));
-                }
-            }
-
-            return new Feed(updatedAt, wlCount, overlap, movies, youtube, memes, markets, news);
+            return new Feed(updatedAt, wlCount, overlap, movies, youtube, memes);
         } catch (Exception e) {
             Log.w(TAG, "JSON parse error", e);
             return null;

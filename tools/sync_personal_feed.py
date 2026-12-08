@@ -27,17 +27,6 @@ DEFAULT_YT_CHANNELS = [
     "UCBJycsmduvYEL83R_U4JriQ",  # MKBHD
 ]
 DEFAULT_MEME_SUBS = ["memes", "ProgrammerHumor", "movies"]
-DEFAULT_MARKETS = [
-    ("^GSPC", "S&P 500"),
-    ("^IXIC", "NASDAQ"),
-    ("^GSPTSE", "TSX"),
-    ("BTC-USD", "BTC"),
-    ("ETH-USD", "ETH"),
-]
-DEFAULT_NEWS_FEEDS = [
-    ("BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml"),
-    ("Hacker News", "https://hnrss.org/frontpage?points=120"),
-]
 
 
 def http_get(url: str, headers: dict[str, str] | None = None, timeout: int = 15) -> bytes:
@@ -358,11 +347,13 @@ def fetch_youtube(channel_ids: list[str]) -> list[dict]:
 
 def fetch_memes(subreddits: list[str]) -> list[dict]:
     posts: list[dict] = []
-    image_re = re.compile(r"^https?://.*\.(jpg|jpeg|png|webp)(\?.*)?$", re.IGNORECASE)
+    image_re = re.compile(r"https?://[^\s\"'<>]+\.(?:jpg|jpeg|png|webp)(?:\?[^\s\"'<>]*)?", re.IGNORECASE)
+    atom_ns = {"atom": "http://www.w3.org/2005/Atom"}
     for sub in subreddits[:4]:
         sub = sub.strip()
         if not sub:
             continue
+        added_from_json = False
         try:
             data = http_json(f"https://www.reddit.com/r/{sub}/top.json?t=day&limit=10")
             for child in (data.get("data") or {}).get("children") or []:
@@ -370,7 +361,7 @@ def fetch_memes(subreddits: list[str]) -> list[dict]:
                 if d.get("over_18") or d.get("stickied"):
                     continue
                 img = (d.get("url_overridden_by_dest") or d.get("url") or "").strip()
-                if not image_re.match(img):
+                if not image_re.fullmatch(img):
                     continue
                 title = (d.get("title") or "").strip()
                 if not title:
@@ -381,57 +372,35 @@ def fetch_memes(subreddits: list[str]) -> list[dict]:
                     "imageUrl": img,
                     "permalink": f"https://www.reddit.com{d.get('permalink', '')}",
                 })
+                added_from_json = True
                 if len(posts) >= 5:
                     return posts
         except Exception as exc:
-            print(f"[memes] r/{sub} failed: {exc}", file=sys.stderr)
+            print(f"[memes] json r/{sub} failed: {exc}", file=sys.stderr)
+
+        if not added_from_json:
+            try:
+                raw = http_get(f"https://www.reddit.com/r/{sub}/top/.rss?t=day")
+                root = ET.fromstring(raw)
+                for entry in root.findall("atom:entry", atom_ns)[:8]:
+                    title = (entry.findtext("atom:title", default="", namespaces=atom_ns) or "").strip()
+                    content = entry.findtext("atom:content", default="", namespaces=atom_ns) or ""
+                    link_el = entry.find("atom:link", atom_ns)
+                    href = link_el.attrib.get("href", "") if link_el is not None else ""
+                    m = image_re.search(content)
+                    if not m or not title:
+                        continue
+                    posts.append({
+                        "title": title[:120],
+                        "subreddit": f"r/{sub}",
+                        "imageUrl": m.group(0).replace("&amp;", "&"),
+                        "permalink": href,
+                    })
+                    if len(posts) >= 5:
+                        return posts
+            except Exception as exc:
+                print(f"[memes] rss r/{sub} failed: {exc}", file=sys.stderr)
     return posts[:5]
-
-
-def fetch_markets() -> list[dict]:
-    out: list[dict] = []
-    for symbol, label in DEFAULT_MARKETS:
-        try:
-            encoded = urllib.parse.quote(symbol, safe="")
-            data = http_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded}?range=1d&interval=1d")
-            meta = (((data.get("chart") or {}).get("result") or [{}])[0]).get("meta") or {}
-            price = meta.get("regularMarketPrice")
-            prev = meta.get("chartPreviousClose") or meta.get("previousClose")
-            if price is None:
-                continue
-            pct = ((float(price) - float(prev)) / float(prev) * 100.0) if prev else 0.0
-            out.append({
-                "symbol": symbol,
-                "label": label,
-                "price": round(float(price), 2),
-                "changePct": round(pct, 2),
-            })
-        except Exception as exc:
-            print(f"[markets] {symbol} failed: {exc}", file=sys.stderr)
-    return out
-
-
-def fetch_news() -> list[dict]:
-    items: list[dict] = []
-    for source, url in DEFAULT_NEWS_FEEDS:
-        try:
-            raw = http_get(url)
-            root = ET.fromstring(raw)
-            for item in root.findall(".//item")[:3]:
-                title = (item.findtext("title") or "").strip()
-                link = (item.findtext("link") or "").strip()
-                pub = (item.findtext("pubDate") or "").strip()[:16]
-                if not title or not link:
-                    continue
-                items.append({
-                    "title": title[:140],
-                    "source": source,
-                    "published": pub,
-                    "url": link,
-                })
-        except Exception as exc:
-            print(f"[news] {source} failed: {exc}", file=sys.stderr)
-    return items[:6]
 
 
 def main() -> int:
@@ -479,8 +448,6 @@ def main() -> int:
         "movies": movies,
         "youtube": fetch_youtube(yt_channels),
         "memes": fetch_memes(meme_subs),
-        "markets": fetch_markets(),
-        "news": fetch_news(),
     }
 
     OUT_FILE.parent.mkdir(parents=True, exist_ok=True)

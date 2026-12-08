@@ -176,22 +176,17 @@
             android:layout_marginTop="12dp" />
 
         <TextView
+            android:id="@+id/pulseAppRecsChoice"
+            style="@style/SettingsRow"
+            android:layout_marginTop="12dp" />
+
+        <TextView
             android:id="@+id/pulseYoutubeChoice"
             style="@style/SettingsRow"
             android:layout_marginTop="12dp" />
 
         <TextView
             android:id="@+id/pulseMemesChoice"
-            style="@style/SettingsRow"
-            android:layout_marginTop="12dp" />
-
-        <TextView
-            android:id="@+id/pulseMarketsChoice"
-            style="@style/SettingsRow"
-            android:layout_marginTop="12dp" />
-
-        <TextView
-            android:id="@+id/pulseNewsChoice"
             style="@style/SettingsRow"
             android:layout_marginTop="12dp" />
 

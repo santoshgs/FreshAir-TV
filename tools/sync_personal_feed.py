@@ -446,7 +446,7 @@ def main() -> int:
     imdb_ratings_csv = os.environ.get("IMDB_RATINGS_CSV", "").strip()
     imdb_user_id = os.environ.get("IMDB_USER_ID", "").strip()
 
-    imdb_ids = load_imdb_ids(imdb_list_id, imdb_csv)
+    imdb_ids = load_imdb_ids(imdb_list_id or imdb_user_id, imdb_csv)
     watched_ids: set[str] = set()
     if imdb_ratings_csv:
         watched_ids.update(parse_imdb_ids_from_csv(imdb_ratings_csv))

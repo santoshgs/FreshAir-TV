@@ -141,8 +141,20 @@ final class ContinueWatching {
         return out;
     }
 
-    /** Returns recommended & watchlisted PreviewPrograms from installed apps (for Page 2). */
-    static List<Item> loadAppRecommendations(Context context, int limit) {
+    static final class AppShelf {
+        final String pkg;
+        final String appLabel;
+        final List<Item> items;
+
+        AppShelf(String pkg, String appLabel, List<Item> items) {
+            this.pkg = pkg;
+            this.appLabel = appLabel;
+            this.items = items;
+        }
+    }
+
+    /** Returns one dynamic shelf per installed app that publishes PreviewPrograms. */
+    static List<AppShelf> loadAppRecommendationShelves(Context context, int maxPerApp) {
         if (!hasPermission(context)) return Collections.emptyList();
         ContentResolver cr = context.getContentResolver();
         PackageManager pm = context.getPackageManager();
@@ -151,8 +163,24 @@ final class ContinueWatching {
         List<Item> continueChannels = new ArrayList<>();
         List<Item> recs = new ArrayList<>();
         readPreviewChannels(cr, pm, appLabels, seenIntents, continueChannels, recs);
-        if (recs.isEmpty()) recs.addAll(continueChannels);
-        return recs.size() > limit ? new ArrayList<>(recs.subList(0, limit)) : recs;
+
+        Map<String, List<Item>> byPkg = new HashMap<>();
+        for (Item item : recs) {
+            if (item.pkg.isEmpty() || !isInstalled(pm, item.pkg)) continue;
+            List<Item> list = byPkg.get(item.pkg);
+            if (list == null) {
+                list = new ArrayList<>();
+                byPkg.put(item.pkg, list);
+            }
+            if (list.size() < maxPerApp) list.add(item);
+        }
+        List<AppShelf> shelves = new ArrayList<>(byPkg.size());
+        for (Map.Entry<String, List<Item>> entry : byPkg.entrySet()) {
+            String label = appLabel(pm, appLabels, entry.getKey());
+            shelves.add(new AppShelf(entry.getKey(), label.isEmpty() ? entry.getKey() : label, entry.getValue()));
+        }
+        Collections.sort(shelves, (a, b) -> a.appLabel.compareToIgnoreCase(b.appLabel));
+        return shelves;
     }
 
     private static Item readWatchNextRow(Cursor c, PackageManager pm, Map<String, String> appLabels) {

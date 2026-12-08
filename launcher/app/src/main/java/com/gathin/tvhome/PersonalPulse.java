@@ -63,31 +63,47 @@ final class PersonalPulse {
     private static final LruCache<String, Bitmap> IMG_CACHE = new LruCache<>(24);
     private static volatile Feed sessionFeed;
 
+    static final class CastMember {
+        final String name;
+        final String photoUrl;
+
+        CastMember(String name, String photoUrl) {
+            this.name = name;
+            this.photoUrl = photoUrl;
+        }
+    }
+
     static final class MovieItem {
         final int id;
         final String title;
         final String year;
         final double rating;
+        final String runtime;
+        final String genres;
         final String overview;
         final String posterUrl;
         final String backdropUrl;
         final boolean onWatchlist;
         final boolean trendingOverlap;
         final Map<String, List<String>> providers;
+        final List<CastMember> cast;
 
-        MovieItem(int id, String title, String year, double rating, String overview,
-                  String posterUrl, String backdropUrl, boolean onWatchlist,
-                  boolean trendingOverlap, Map<String, List<String>> providers) {
+        MovieItem(int id, String title, String year, double rating, String runtime, String genres,
+                  String overview, String posterUrl, String backdropUrl, boolean onWatchlist,
+                  boolean trendingOverlap, Map<String, List<String>> providers, List<CastMember> cast) {
             this.id = id;
             this.title = title;
             this.year = year;
             this.rating = rating;
+            this.runtime = runtime;
+            this.genres = genres;
             this.overview = overview;
             this.posterUrl = posterUrl;
             this.backdropUrl = backdropUrl;
             this.onWatchlist = onWatchlist;
             this.trendingOverlap = trendingOverlap;
             this.providers = providers;
+            this.cast = cast;
         }
 
         String providersFor(String region) {
@@ -278,17 +294,32 @@ final class PersonalPulse {
                             }
                         }
                     }
+                    List<CastMember> cast = new ArrayList<>();
+                    JSONArray cArr = o.optJSONArray("cast");
+                    if (cArr != null) {
+                        for (int j = 0; j < cArr.length(); j++) {
+                            JSONObject co = cArr.optJSONObject(j);
+                            if (co == null) continue;
+                            String cname = co.optString("name", "");
+                            if (!cname.isEmpty()) {
+                                cast.add(new CastMember(cname, co.optString("photo", "")));
+                            }
+                        }
+                    }
                     movies.add(new MovieItem(
                             o.optInt("id", 0),
                             o.optString("title", ""),
                             o.optString("year", ""),
                             o.optDouble("rating", 0.0),
+                            o.optString("runtime", ""),
+                            o.optString("genres", ""),
                             o.optString("overview", ""),
                             o.optString("poster", ""),
                             o.optString("backdrop", ""),
                             o.optBoolean("onWatchlist", false),
                             o.optBoolean("trendingOverlap", false),
-                            prov));
+                            prov,
+                            cast));
                 }
             }
 

@@ -195,6 +195,36 @@ def sync_imdb_to_tmdb(token: str, list_id: str, imdb_ids: list[str], watched_ids
     return resolved_unwatched
 
 
+def fetch_details(token: str, media_type: str, tmdb_id: int) -> tuple[str, str, list[dict]]:
+    runtime_str = ""
+    genres_str = ""
+    cast_list: list[dict] = []
+    try:
+        res = tmdb_get(f"/3/{media_type}/{tmdb_id}?append_to_response=credits", token)
+        mins = res.get("runtime")
+        if not mins and isinstance(res.get("episode_run_time"), list) and res["episode_run_time"]:
+            mins = res["episode_run_time"][0]
+        if mins and int(mins) > 0:
+            m = int(mins)
+            h, rem = divmod(m, 60)
+            runtime_str = f"{h}h {rem}m" if h > 0 else f"{rem}m"
+        genres = [g.get("name", "").strip() for g in (res.get("genres") or []) if g.get("name")]
+        if genres:
+            genres_str = ", ".join(genres[:3])
+        for c in ((res.get("credits") or {}).get("cast") or [])[:4]:
+            name = (c.get("name") or "").strip()
+            if not name:
+                continue
+            prof = c.get("profile_path") or ""
+            cast_list.append({
+                "name": name,
+                "photo": f"https://image.tmdb.org/t/p/w185{prof}" if prof else "",
+            })
+    except Exception:
+        pass
+    return runtime_str, genres_str, cast_list
+
+
 def fetch_providers(token: str, media_type: str, tmdb_id: int, regions: list[str]) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     try:
@@ -267,21 +297,25 @@ def fetch_movies(token: str, list_id: str, regions: list[str], fallback_watchlis
         poster = raw.get("poster_path") or ""
         backdrop = raw.get("backdrop_path") or ""
         overview = re.sub(r"\s+", " ", (raw.get("overview") or "").strip())
-        if len(overview) > 160:
-            overview = overview[:157].rstrip() + "..."
+        if len(overview) > 260:
+            overview = overview[:257].rstrip() + "..."
         key = (mtype, int(mid))
+        runtime_str, genres_str, cast_list = fetch_details(token, mtype, int(mid))
         return {
             "id": int(mid),
             "mediaType": mtype,
             "title": title,
             "year": year,
             "rating": round(float(raw.get("vote_average") or 0.0), 1),
+            "runtime": runtime_str,
+            "genres": genres_str,
             "overview": overview,
             "poster": f"https://image.tmdb.org/t/p/w342{poster}" if poster else "",
             "backdrop": f"https://image.tmdb.org/t/p/w780{backdrop}" if backdrop else "",
             "onWatchlist": from_watchlist or (key in watchlist_keys),
             "trendingOverlap": key in (trending_keys & watchlist_keys),
             "providers": fetch_providers(token, mtype, int(mid), regions),
+            "cast": cast_list,
         }
 
     # Interleave watchlist + trending picks, deduplicated, max 18 items

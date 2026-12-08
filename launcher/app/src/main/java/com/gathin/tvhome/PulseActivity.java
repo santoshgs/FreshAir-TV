@@ -1,11 +1,10 @@
 package com.gathin.tvhome;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Outline;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -45,7 +44,7 @@ public final class PulseActivity extends Activity {
     private ShelfAdapter shelfAdapter;
     private final ExecutorService localExec = Executors.newSingleThreadExecutor();
     private PersonalPulse.Feed latestFeed;
-    private List<ContinueWatching.Item> latestAppRecs = Collections.emptyList();
+    private List<ContinueWatching.AppShelf> latestAppShelves = Collections.emptyList();
 
     @Override
     protected void attachBaseContext(android.content.Context base) {
@@ -67,7 +66,26 @@ public final class PulseActivity extends Activity {
         btnRefresh.setOnClickListener(v -> loadAll(true));
         btnBack.setOnClickListener(v -> finish());
 
-        shelvesView.setLayoutManager(new LinearLayoutManager(this, RecyclerView.VERTICAL, false));
+        final float density = getResources().getDisplayMetrics().density;
+        shelvesView.setLayoutManager(new LinearLayoutManager(this, RecyclerView.VERTICAL, false) {
+            @Override
+            public boolean requestChildRectangleOnScreen(@NonNull RecyclerView parent, @NonNull View child,
+                                                         @NonNull Rect rect, boolean immediate,
+                                                         boolean focusedChildVisible) {
+                int top = child.getTop();
+                int bottom = child.getBottom();
+                int limitTop = getPaddingTop();
+                int limitBottom = getHeight() - getPaddingBottom();
+                int dy = 0;
+                if (top < limitTop) dy = top - limitTop;
+                else if (bottom > limitBottom) dy = bottom - limitBottom;
+                if (dy == 0) return false;
+                if (immediate) parent.scrollBy(0, dy);
+                else parent.smoothScrollBy(0, dy);
+                return true;
+            }
+        });
+        TopFade.attach(shelvesView, 36f * density);
         shelvesView.setItemAnimator(null);
         shelfAdapter = new ShelfAdapter();
         shelvesView.setAdapter(shelfAdapter);
@@ -86,15 +104,15 @@ public final class PulseActivity extends Activity {
         statusView.setVisibility(View.VISIBLE);
         if (PersonalPulse.showAppRecs(this)) {
             localExec.execute(() -> {
-                List<ContinueWatching.Item> recs = ContinueWatching.loadAppRecommendations(this, 18);
+                List<ContinueWatching.AppShelf> shelves = ContinueWatching.loadAppRecommendationShelves(this, 12);
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
-                    latestAppRecs = recs;
+                    latestAppShelves = shelves;
                     if (latestFeed != null) bindAll();
                 });
             });
         } else {
-            latestAppRecs = Collections.emptyList();
+            latestAppShelves = Collections.emptyList();
         }
         PersonalPulse.fetch(this, force, (feed, error) -> runOnUiThread(() -> {
             if (isDestroyed()) return;
@@ -130,7 +148,8 @@ public final class PulseActivity extends Activity {
                     sub.append("\u2605 ").append(String.format(Locale.US, "%.1f", m.rating));
                 }
                 String badge = m.trendingOverlap ? "\u2605 Trending"
-                        : m.onWatchlist ? "\u2605 Watchlist" : "";
+                        : m.onWatchlist ? "\u2605 Watchlist"
+                        : "Trending";
                 String img = !m.posterUrl.isEmpty() ? m.posterUrl : m.backdropUrl;
                 String preview = m.title + (sub.length() > 0 ? " (" + sub + ")" : "")
                         + (!prov.isEmpty() ? " \u00B7 " + prov : "")
@@ -141,14 +160,16 @@ public final class PulseActivity extends Activity {
             shelves.add(new Shelf(getString(R.string.pulse_movies_title, region), true, cards));
         }
 
-        if (PersonalPulse.showAppRecs(this) && !latestAppRecs.isEmpty()) {
-            List<CardEntry> cards = new ArrayList<>();
-            for (ContinueWatching.Item item : latestAppRecs) {
-                String preview = item.title + (item.subtitle.isEmpty() ? "" : " \u00B7 " + item.subtitle);
-                cards.add(new CardEntry(item.title, item.subtitle, item.posterUri, "", "", preview,
-                        () -> launchIntentUri(item.intentUri)));
+        if (PersonalPulse.showAppRecs(this) && !latestAppShelves.isEmpty()) {
+            for (ContinueWatching.AppShelf appShelf : latestAppShelves) {
+                List<CardEntry> cards = new ArrayList<>();
+                for (ContinueWatching.Item item : appShelf.items) {
+                    String preview = item.title + (item.subtitle.isEmpty() ? "" : " \u00B7 " + item.subtitle);
+                    cards.add(new CardEntry(item.title, item.subtitle, item.posterUri, "", "", preview,
+                            () -> launchIntentUri(item.intentUri)));
+                }
+                shelves.add(new Shelf("From " + appShelf.appLabel, false, cards));
             }
-            shelves.add(new Shelf(getString(R.string.pulse_app_recs_title), false, cards));
         }
 
         if (latestFeed != null && PersonalPulse.showYoutube(this) && !latestFeed.youtube.isEmpty()) {
@@ -176,7 +197,7 @@ public final class PulseActivity extends Activity {
 
         shelfAdapter.setShelves(shelves);
         if (shelves.isEmpty()) {
-            previewView.setVisibility(View.GONE);
+            previewView.setVisibility(View.INVISIBLE);
             statusView.setText(R.string.pulse_empty);
             statusView.setVisibility(View.VISIBLE);
             btnRefresh.requestFocus();
@@ -195,7 +216,7 @@ public final class PulseActivity extends Activity {
 
     private void showPreview(String text) {
         if (text == null || text.isEmpty()) {
-            previewView.setVisibility(View.GONE);
+            previewView.setVisibility(View.INVISIBLE);
         } else {
             previewView.setText(text);
             previewView.setVisibility(View.VISIBLE);
@@ -203,23 +224,106 @@ public final class PulseActivity extends Activity {
     }
 
     private void showMovieDialog(PersonalPulse.MovieItem m) {
-        String prov = m.providersFor(region);
-        StringBuilder msg = new StringBuilder();
-        if (!m.year.isEmpty()) msg.append(m.year);
-        if (m.rating > 0) msg.append(" \u00B7 \u2605 ").append(String.format(Locale.US, "%.1f", m.rating));
-        if (m.onWatchlist) msg.append(" \u00B7 On Watchlist");
-        if (!prov.isEmpty()) msg.append("\nStreaming (").append(region).append("): ").append(prov);
-        if (!m.overview.isEmpty()) msg.append("\n\n").append(m.overview);
+        Dialog dlg = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_pulse_movie, null);
+        View cardClip = view.findViewById(R.id.movieDetailCard);
+        final float dp = getResources().getDisplayMetrics().density;
+        cardClip.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline outline) {
+                outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 22f * dp);
+            }
+        });
+        cardClip.setClipToOutline(true);
 
-        new AlertDialog.Builder(this)
-                .setTitle(m.title)
-                .setMessage(msg.toString())
-                .setPositiveButton(R.string.pulse_watch_trailer, (d, w) -> {
-                    String q = Uri.encode(m.title + " " + m.year + " trailer");
-                    PersonalPulse.openInSmartTube(this, "https://www.youtube.com/results?search_query=" + q);
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        ImageView backdrop = view.findViewById(R.id.movieDetailBackdrop);
+        if (!m.backdropUrl.isEmpty()) PersonalPulse.loadImage(this, m.backdropUrl, backdrop);
+
+        View posterClip = view.findViewById(R.id.movieDetailPosterClip);
+        posterClip.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline outline) {
+                outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), 14f * dp);
+            }
+        });
+        posterClip.setClipToOutline(true);
+
+        ImageView poster = view.findViewById(R.id.movieDetailPoster);
+        String img = !m.posterUrl.isEmpty() ? m.posterUrl : m.backdropUrl;
+        PersonalPulse.loadImage(this, img, poster);
+
+        ((TextView) view.findViewById(R.id.movieDetailTitle)).setText(m.title);
+        StringBuilder meta = new StringBuilder();
+        if (m.rating > 0) meta.append("\u2605 ").append(String.format(Locale.US, "%.1f", m.rating));
+        if (!m.year.isEmpty()) {
+            if (meta.length() > 0) meta.append("  \u00B7  ");
+            meta.append(m.year);
+        }
+        if (!m.runtime.isEmpty()) {
+            if (meta.length() > 0) meta.append("  \u00B7  ");
+            meta.append(m.runtime);
+        }
+        if (!m.genres.isEmpty()) {
+            if (meta.length() > 0) meta.append("  \u00B7  ");
+            meta.append(m.genres);
+        }
+        if (meta.length() > 0) meta.append("  \u00B7  ");
+        meta.append(m.onWatchlist ? "On Watchlist" : "Trending");
+        ((TextView) view.findViewById(R.id.movieDetailMeta)).setText(meta.toString());
+
+        TextView provView = view.findViewById(R.id.movieDetailProviders);
+        String prov = m.providersFor(region);
+        if (!prov.isEmpty()) {
+            provView.setText("Streaming (" + region + "): " + prov);
+            provView.setVisibility(View.VISIBLE);
+        }
+
+        TextView overview = view.findViewById(R.id.movieDetailOverview);
+        if (m.overview.isEmpty()) overview.setVisibility(View.GONE);
+        else overview.setText(m.overview);
+
+        if (!m.cast.isEmpty()) {
+            view.findViewById(R.id.movieDetailCastRow).setVisibility(View.VISIBLE);
+            ViewGroup avatars = view.findViewById(R.id.movieDetailCastAvatars);
+            StringBuilder names = new StringBuilder();
+            int size = Math.round(30 * dp);
+            int overlapMargin = Math.round(-6 * dp);
+            for (int i = 0; i < m.cast.size(); i++) {
+                PersonalPulse.CastMember cm = m.cast.get(i);
+                if (names.length() > 0) names.append(" \u00B7 ");
+                names.append(cm.name);
+                if (!cm.photoUrl.isEmpty()) {
+                    ImageView av = new ImageView(this);
+                    av.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    av.setBackgroundColor(0xFF222834);
+                    av.setOutlineProvider(new ViewOutlineProvider() {
+                        @Override
+                        public void getOutline(View v, Outline outline) {
+                            outline.setOval(0, 0, v.getWidth(), v.getHeight());
+                        }
+                    });
+                    av.setClipToOutline(true);
+                    android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(size, size);
+                    if (avatars.getChildCount() > 0) lp.setMarginStart(overlapMargin);
+                    avatars.addView(av, lp);
+                    PersonalPulse.loadImage(this, cm.photoUrl, av);
+                }
+            }
+            ((TextView) view.findViewById(R.id.movieDetailCastNames)).setText(names.toString());
+        }
+
+        View watchBtn = view.findViewById(R.id.btnWatchTrailer);
+        watchBtn.setOnClickListener(v -> {
+            dlg.dismiss();
+            String q = Uri.encode(m.title + " " + m.year + " trailer");
+            PersonalPulse.openInSmartTube(this, "https://www.youtube.com/results?search_query=" + q);
+        });
+        view.findViewById(R.id.btnCloseDetail).setOnClickListener(v -> dlg.dismiss());
+        view.setOnClickListener(v -> dlg.dismiss());
+
+        dlg.setContentView(view);
+        dlg.show();
+        watchBtn.requestFocus();
     }
 
     private void showMemeLightbox(PersonalPulse.MemeItem mm) {
@@ -332,12 +436,12 @@ public final class PulseActivity extends Activity {
             if (portrait) {
                 ViewGroup.LayoutParams rootLp = v.getLayoutParams();
                 if (rootLp != null) {
-                    rootLp.height = Math.round(288 * dp);
+                    rootLp.height = Math.round(268 * dp);
                     v.setLayoutParams(rootLp);
                 }
                 ViewGroup listParent = (ViewGroup) v.findViewById(R.id.pulseRowList).getParent();
                 ViewGroup.LayoutParams lp = listParent.getLayoutParams();
-                lp.height = Math.round(252 * dp);
+                lp.height = Math.round(240 * dp);
                 listParent.setLayoutParams(lp);
             }
             header = v.findViewById(R.id.pulseShelfHeader);

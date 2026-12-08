@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="132dp"
-    android:layout_height="242dp"
+    android:layout_width="126dp"
+    android:layout_height="232dp"
     android:layout_marginEnd="14dp"
     android:orientation="vertical"
     android:clipChildren="false"
@@ -9,8 +9,8 @@
 
     <FrameLayout
         android:id="@+id/pulseCard"
-        android:layout_width="132dp"
-        android:layout_height="198dp"
+        android:layout_width="126dp"
+        android:layout_height="189dp"
         android:background="@drawable/continue_card_bg"
         android:padding="2dp"
         android:focusable="true"
@@ -67,7 +67,7 @@
 
     <TextView
         android:id="@+id/pulseCardTitle"
-        android:layout_width="132dp"
+        android:layout_width="126dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:singleLine="true"
@@ -78,7 +78,7 @@
 
     <TextView
         android:id="@+id/pulseCardSubtitle"
-        android:layout_width="132dp"
+        android:layout_width="126dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="1dp"
         android:singleLine="true"

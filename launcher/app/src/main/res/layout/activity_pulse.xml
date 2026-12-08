@@ -89,20 +89,20 @@
     <TextView
         android:id="@+id/pulsePreview"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="20dp"
         android:layout_marginTop="6dp"
-        android:maxLines="2"
+        android:singleLine="true"
         android:ellipsize="end"
         android:textColor="#CCFFFFFF"
         android:textSize="13sp"
         android:fontFamily="@string/font_regular"
-        android:visibility="gone" />
+        android:visibility="invisible" />
 
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="4dp"
         android:clipChildren="false"
         android:clipToPadding="false">
 
@@ -110,6 +110,8 @@
             android:id="@+id/pulseShelves"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:paddingTop="10dp"
+            android:paddingBottom="44dp"
             android:clipChildren="false"
             android:clipToPadding="false"
             android:overScrollMode="never"

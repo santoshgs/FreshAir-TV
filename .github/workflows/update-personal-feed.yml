@@ -21,6 +21,7 @@ jobs:
           TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
           TMDB_LIST_ID: ${{ vars.TMDB_LIST_ID || secrets.TMDB_LIST_ID }}
           IMDB_WATCHLIST_ID: ${{ vars.IMDB_WATCHLIST_ID || secrets.IMDB_WATCHLIST_ID }}
+          IMDB_USER_ID: ${{ vars.IMDB_USER_ID || secrets.IMDB_USER_ID }}
           IMDB_WATCHLIST_CSV: ${{ secrets.IMDB_WATCHLIST_CSV }}
           IMDB_RATINGS_CSV: ${{ secrets.IMDB_RATINGS_CSV }}
           WATCH_REGIONS: ${{ vars.WATCH_REGIONS || 'CA,US,GB,IN,AU,DE,FR,JP' }}

@@ -80,9 +80,13 @@ def parse_imdb_ids_from_csv(raw_csv: str) -> list[str]:
 
 
 def load_imdb_ids(list_id: str, csv_input: str) -> list[str]:
-    if csv_input.strip():
-        p = Path(csv_input.strip())
-        raw = p.read_text(encoding="utf-8", errors="ignore") if p.is_file() else csv_input
+    val = csv_input.strip()
+    if val:
+        if "\n" not in val and "\r" not in val and "\t" not in val and len(val) < 256:
+            p = Path(val)
+            raw = p.read_text(encoding="utf-8", errors="ignore") if p.is_file() else val
+        else:
+            raw = val
         return parse_imdb_ids_from_csv(raw)
     if not list_id.strip():
         return []
@@ -402,9 +406,28 @@ def main() -> int:
     imdb_list_id = os.environ.get("IMDB_WATCHLIST_ID", "").strip()
     imdb_csv = os.environ.get("IMDB_WATCHLIST_CSV", "").strip()
     imdb_ratings_csv = os.environ.get("IMDB_RATINGS_CSV", "").strip()
+    imdb_user_id = os.environ.get("IMDB_USER_ID", "").strip()
 
     imdb_ids = load_imdb_ids(imdb_list_id, imdb_csv)
-    watched_ids = set(parse_imdb_ids_from_csv(imdb_ratings_csv)) if imdb_ratings_csv else set()
+    watched_ids: set[str] = set()
+    if imdb_ratings_csv:
+        watched_ids.update(parse_imdb_ids_from_csv(imdb_ratings_csv))
+    for local_watched in (ROOT / "docs" / "data" / "imdb_ratings.csv", ROOT / "docs" / "data" / "imdb_watched_ids.txt"):
+        if local_watched.is_file():
+            watched_ids.update(parse_imdb_ids_from_csv(local_watched.read_text(encoding="utf-8", errors="ignore")))
+    if imdb_user_id:
+        for url in (
+            f"https://www.imdb.com/user/{imdb_user_id}/ratings/export",
+            f"https://www.imdb.com/user/{imdb_user_id}/ratings",
+        ):
+            try:
+                raw = http_get(url).decode("utf-8", errors="ignore")
+                ids = parse_imdb_ids_from_csv(raw)
+                if ids:
+                    watched_ids.update(ids)
+                    break
+            except Exception as exc:
+                print(f"[imdb] ratings fetch failed for {url}: {exc}", file=sys.stderr)
     sync_imdb_to_tmdb(tmdb_token, tmdb_list_id, imdb_ids, watched_ids)
 
     movies, stats = fetch_movies(tmdb_token, tmdb_list_id, regions)
